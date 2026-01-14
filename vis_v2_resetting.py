@@ -102,10 +102,10 @@ class Open3DVisualizationWidget(QImageLabel):
             # Get view control
             self.view_control = self.vis.get_view_control()
 
-            print("✓ Open3D visualizer initialized successfully")
+            print("[OK] Open3D visualizer initialized successfully")
 
         except Exception as e:
-            print(f"✗ Failed to initialize Open3D visualizer: {e}")
+            print(f"[FAIL] Failed to initialize Open3D visualizer: {e}")
             import traceback
             traceback.print_exc()
 
@@ -151,10 +151,10 @@ class Open3DVisualizationWidget(QImageLabel):
             # Update display
             self.update_display()
 
-            print(f"✓ Updated to array {self.current_idx}/{len(self.xyzsc_list)-1}")
+            print(f"[OK] Updated to array {self.current_idx}/{len(self.xyzsc_list)-1}")
 
         except Exception as e:
-            print(f"✗ Failed to update array: {e}")
+            print(f"[FAIL] Failed to update array: {e}")
             import traceback
             traceback.print_exc()
 
@@ -237,7 +237,7 @@ class Open3DVisualizationWidget(QImageLabel):
             try:
                 self.render_option.light_on = enabled
                 self.update_display()
-                print(f"✓ Lighting {'enabled' if enabled else 'disabled'}")
+                print(f"[OK] Lighting {'enabled' if enabled else 'disabled'}")
             except Exception as e:
                 print(f"Lighting update error: {e}")
 
@@ -247,7 +247,7 @@ class Open3DVisualizationWidget(QImageLabel):
             try:
                 self.render_option.point_show_normal = enabled
                 self.update_display()
-                print(f"✓ Normals {'shown' if enabled else 'hidden'}")
+                print(f"[OK] Normals {'shown' if enabled else 'hidden'}")
             except Exception as e:
                 print(f"Normals display update error: {e}")
 
@@ -627,7 +627,7 @@ class MainWindow(QMainWindow):
         self.open3d_widget.set_xyzsc_data(xyzsc_list)
         self.update_array_controls()
 
-        print(f"✓ Generated {len(xyzsc_list)} arrays with {n} points each")
+        print(f"[OK] Generated {len(xyzsc_list)} arrays with {n} points each")
 
     def update_visualization(self):
         """Update the visualization (called by timer)."""
@@ -652,7 +652,7 @@ def vis_app(xyzsc_list):
     window = MainWindow(xyzsc_list)
     window.show()
 
-    print("✓ Qt application started successfully!")
+    print("[OK] Qt application started successfully!")
     print("Use the controls on the right to interact with the 3D visualization.")
     print("- Array slider: Navigate through different arrays")
     print("- Point size: Adjust point rendering size")
@@ -669,18 +669,18 @@ def test_dependencies():
 
     try:
         import PyQt5
-        print("✓ PyQt5 available")
+        print("[OK] PyQt5 available")
     except ImportError:
         missing.append("PyQt5")
 
     try:
         import open3d
-        print(f"✓ Open3D available (version: {open3d.__version__})")
+        print(f"[OK] Open3D available (version: {open3d.__version__})")
     except ImportError:
         missing.append("open3d")
 
     if missing:
-        print(f"\n✗ Missing dependencies: {', '.join(missing)}")
+        print(f"\n[FAIL] Missing dependencies: {', '.join(missing)}")
         print("\nInstall with:")
         for dep in missing:
             if dep == "PyQt5":
@@ -721,7 +721,7 @@ def main():
         arr = np.hstack((xyz_rot, s, c))
         xyzsc_list.append(arr)
 
-    print(f"✓ Generated {len(xyzsc_list)} arrays with {n} points each")
+    print(f"[OK] Generated {len(xyzsc_list)} arrays with {n} points each")
 
     # Start visualization
     vis_app(xyzsc_list)
