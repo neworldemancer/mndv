@@ -1,5 +1,9 @@
-"""Visualize multiple arrays of n-D scatter plot using Qt GUI with embedded Open3D visualization.
+"""
+Visualize multiple arrays of n-D scatter plot using Qt GUI with embedded Open3D visualization.
 
+First version: 2026-02-14 by Dr. Mykhailo Vladymyrov (MV), DSL, UniBe 2026
+It was initially vibecoded, then rewritten, fixed, debugged and improved by MV.
+In vibecoding GCP and CC were used as helpers.
 """
 
 import sys
