@@ -278,42 +278,57 @@ class Open3DVisualizationWidget(QImageLabel):
             return
 
         try:
+            import time
+            t0 = time.perf_counter()
+
             current_arr = self.xyzsc_list[self.current_idx]
             xyz = current_arr[:, :3]
-
-            # Calculate normals (dummy: pointing toward origin)
             self._current_normals = -xyz
+            t1 = time.perf_counter()
 
-            # Clear existing geometries
             if self.geometry_added:
                 self.vis.clear_geometries()
+            t2 = time.perf_counter()
 
-            # Create or update point cloud
             if self.point_cloud is None:
                 self.point_cloud = create_pointcloud(current_arr)
             else:
                 update_pointcloud(self.point_cloud, current_arr)
+            t3 = time.perf_counter()
 
-            # Add point cloud
             self.vis.add_geometry(self.point_cloud, reset_bounding_box=True)
             self.geometry_added = True
+            t4 = time.perf_counter()
 
-            # Create/update and optionally add LineSet for normals
             self._rebuild_normal_lines()
             if self._show_normals and self.line_set is not None:
                 self.vis.add_geometry(self.line_set, reset_bounding_box=False)
+            t5 = time.perf_counter()
 
             if not self._camera_has_been_set:
                 self._apply_default_view()
+            t6 = time.perf_counter()
 
             self.vis.poll_events()
             self.vis.update_renderer()
+            t7 = time.perf_counter()
 
             if self.render_option:
                 self.render_option.point_size = self._calculate_point_size()
+            t8 = time.perf_counter()
 
             self._restore_camera_state()
+            t9 = time.perf_counter()
+
             self.update_display()
+            t10 = time.perf_counter()
+
+            print(f"[TIMING] data:{(t1-t0)*1000:.1f} clear:{(t2-t1)*1000:.1f} "
+                  f"update_pc:{(t3-t2)*1000:.1f} add_geom:{(t4-t3)*1000:.1f} "
+                  f"normals:{(t5-t4)*1000:.1f} view:{(t6-t5)*1000:.1f} "
+                  f"poll:{(t7-t6)*1000:.1f} pt_size:{(t8-t7)*1000:.1f} "
+                  f"cam:{(t9-t8)*1000:.1f} display:{(t10-t9)*1000:.1f} "
+                  f"TOTAL:{(t10-t0)*1000:.1f}ms")
 
         except Exception as e:
             print(f"[FAIL] Failed to update array: {e}")
