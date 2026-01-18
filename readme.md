@@ -34,7 +34,7 @@ Provide data as a **list of arrays** for animation/time-series visualization.
 Create a dedicated conda environment (recommended for stability):
 
 ```bash
-mamba create -n mursvis_3.14 --use_uv python numpy pyqt open3d
+mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt open3d
 ```
 
 Tested versions (Jan 2026):
@@ -75,3 +75,4 @@ python vis_v3.py
  Scale of arrows changes with point size, but should be calibrated - needs probably 2 separate point clouds.
 
 
+# run test: python vis_v3.6.test_qt_zmq.py
