@@ -41,6 +41,7 @@ class Open3DRenderClient:
 
         # Rendering state
         self.renderer = None
+        self.renderers_old = []
         self.scene = None
         self.material = None
         self.cloud = None
@@ -66,36 +67,57 @@ class Open3DRenderClient:
         self._initialize_renderer()
 
     def _initialize_renderer(self):
-        """Initialize Open3D OffscreenRenderer."""
-        self.log.info(f"Creating OffscreenRenderer {self.width}x{self.height}...")
+        """Initialize Open3D OffscreenRenderer.
+
+        NOTE: Deleting OffscreenRenderer crashes Open3D, so old renderers are
+        kept in renderers_old list. Small memory leak but acceptable for
+        infrequent resizes.
+        """
+        import sys
+
+        self.log.info(f"=== _initialize_renderer {self.width}x{self.height} ===")
+        self._flush_logs()
 
         try:
             if self.renderer is not None:
-                del self.renderer
-                self.log.info("Deleted old renderer")
-                self.renderer = None
+                # Stash old renderer (deleting it crashes Open3D)
+                self.log.info(f"  Stashing old renderer (total: {len(self.renderers_old) + 1})")
                 self.scene = None
+                self.cloud = None
+                self.material = None
+                self.renderers_old.append(self.renderer)
+                self.renderer = None
+                self._flush_logs()
+
+            # Create new renderer
+            self.log.info("  Creating new OffscreenRenderer...")
+            self._flush_logs()
 
             self.renderer = o3d.visualization.rendering.OffscreenRenderer(
                 self.width, self.height
             )
-            self.log.info("OffscreenRenderer created")
 
             self.scene = self.renderer.scene
             self.scene.set_background(self.background_color)
-            self.log.info("Scene created with background color ")
 
             self.material = o3d.visualization.rendering.MaterialRecord()
-            self.log.info("MaterialRecord created")
             self.material.shader = "defaultUnlit"
             self.material.point_size = self.point_size
 
-            self.log.info("Renderer initialized successfully")
+            self.log.info(f"=== _initialize_renderer SUCCESS {self.width}x{self.height} ===")
+            self._flush_logs()
             return True
 
         except Exception as e:
-            self.log.exception(f"FAIL: {e}")
+            self.log.exception(f"=== _initialize_renderer FAILED: {e} ===")
+            sys.stdout.flush()
+            self._flush_logs()
             return False
+
+    def _flush_logs(self):
+        """Flush all log handlers to ensure logs are written immediately."""
+        for handler in self.log.handlers:
+            handler.flush()
 
     def _update_camera(self):
         """Update camera from spherical coordinates."""
@@ -115,23 +137,57 @@ class Open3DRenderClient:
         self.scene.camera.look_at(self.camera_center.tolist(), eye.tolist(), up)
 
     def resize(self, width, height):
-        """Resize renderer."""
+        """Resize renderer by creating new one (old is stashed, not deleted)."""
         if width == self.width and height == self.height:
             return True
 
-        self.log.info(f"Resize: {self.width}x{self.height} -> {width}x{height}")
+        # Validate dimensions
+        if width < 10 or height < 10 or width > 4096 or height > 4096:
+            self.log.warning(f"Resize rejected: invalid dimensions {width}x{height}")
+            return False
+
+        self.log.info(f"=== resize {self.width}x{self.height} -> {width}x{height} ===")
+        self._flush_logs()
+
+        old_width, old_height = self.width, self.height
         self.width = width
         self.height = height
 
+        # Save current state
         old_cloud = self.cloud
-        self._initialize_renderer()
+        old_frames = self.frames
+        old_frame_idx = self.current_frame_idx
+        old_camera = (self.camera_distance, self.camera_azimuth,
+                      self.camera_elevation, self.camera_center.copy())
 
-        if old_cloud is not None:
-            self.cloud = old_cloud
-            self.scene.add_geometry("cloud", self.cloud, self.material)
-            self._update_camera()
+        try:
+            if not self._initialize_renderer():
+                self.log.error("  resize failed: _initialize_renderer() returned False")
+                self.width, self.height = old_width, old_height
+                return False
 
-        return True
+            # Restore camera state
+            self.camera_distance, self.camera_azimuth, self.camera_elevation, self.camera_center = old_camera
+
+            # Restore point cloud if we had one
+            if old_cloud is not None:
+                self.cloud = old_cloud
+                self.scene.add_geometry("cloud", self.cloud, self.material)
+                self._update_camera()
+
+            # Restore frames
+            self.frames = old_frames
+            self.current_frame_idx = old_frame_idx
+
+            self.log.info(f"=== resize SUCCESS {self.width}x{self.height} ===")
+            self._flush_logs()
+            return True
+
+        except Exception as e:
+            self.log.exception(f"=== resize FAILED: {e} ===")
+            self._flush_logs()
+            self.width, self.height = old_width, old_height
+            return False
 
     def set_points(self, xyz, colors=None):
         """Set point cloud data."""
@@ -196,6 +252,7 @@ class Open3DRenderClient:
     def render(self):
         """Render and return image as numpy array."""
         if self.renderer is None:
+            self.log.warning("render() called but renderer is None")
             return None
 
         t0 = time.perf_counter()
@@ -204,7 +261,7 @@ class Open3DRenderClient:
 
         img_array = np.asarray(img)
         render_ms = (t1 - t0) * 1000
-        print(f"[CLIENT-{self.client_id}] Rendered {img_array.shape} in {render_ms:.1f}ms")
+        self.log.debug(f"Rendered {img_array.shape} in {render_ms:.1f}ms")
 
         return img_array, render_ms
 
@@ -225,24 +282,28 @@ class Open3DRenderClient:
                 colors = np.array(colors).reshape(-1, 3)
             response['ok'] = self.set_points(xyz, colors)
 
-        elif cmd == 'SET_ALL_FRAMES':
-            # Receive all frames at once
-            print("receiving frames...")
-            frames_data = request.get('frames', [])
-            print("receiving (len(frames_data))=", len(frames_data))
-
-            self.frames = []
-            for frame in frames_data:
-                xyz = np.array(frame['xyz']).reshape(-1, 3)
-                colors = np.array(frame['colors']).reshape(-1, 3) if frame.get('colors') else None
-                self.frames.append((xyz, colors))
-            self.current_frame_idx = 0
-            if self.frames:
-                xyz, colors = self.frames[0]
-                self.set_points(xyz, colors)
-            print(f"[CLIENT-{self.client_id}] Loaded {len(self.frames)} frames")
-            response['ok'] = True
-            response['num_frames'] = len(self.frames)
+        elif cmd == 'LOAD_FRAMES_FILE':
+            # Load frames from pickle file (fast transfer via shared filesystem)
+            import pickle
+            import os
+            relative_path = request.get('path', '')
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            file_path = os.path.join(script_dir, relative_path)
+            self.log.info(f"Loading frames from: {file_path}")
+            try:
+                with open(file_path, 'rb') as f:
+                    self.frames = pickle.load(f)
+                self.current_frame_idx = 0
+                if self.frames:
+                    xyz, colors = self.frames[0]
+                    self.set_points(xyz, colors)
+                self.log.info(f"Loaded {len(self.frames)} frames from file")
+                response['ok'] = True
+                response['frame_count'] = len(self.frames)
+            except Exception as e:
+                self.log.exception(f"Failed to load frames: {e}")
+                response['ok'] = False
+                response['error'] = str(e)
 
         elif cmd == 'SET_FRAME_INDEX':
             idx = request.get('index', 0)
@@ -272,10 +333,11 @@ class Open3DRenderClient:
             response['ok'] = self.set_point_size(request.get('size', 5.0))
 
         elif cmd == 'RESIZE':
-            response['ok'] = self.resize(
-                request.get('width', self.width),
-                request.get('height', self.height)
-            )
+            new_width = request.get('width', self.width)
+            new_height = request.get('height', self.height)
+            response['ok'] = self.resize(new_width, new_height)
+            response['width'] = self.width
+            response['height'] = self.height
 
         elif cmd == 'RENDER':
             result = self.render()
@@ -311,7 +373,8 @@ class Open3DRenderClient:
         self.socket.setsockopt(zmq.IDENTITY, identity)
 
         server_addr = f"tcp://{self.host}:{self.port}"
-        print(f"[CLIENT-{self.client_id}] Connecting to {server_addr}...")
+        self.log.info(f"Connecting to {server_addr}...")
+        self._flush_logs()
 
         self.socket.connect(server_addr)
 
@@ -322,7 +385,8 @@ class Open3DRenderClient:
             'height': self.height
         })
 
-        print(f"[CLIENT-{self.client_id}] Connected and registered")
+        self.log.info("Connected and registered")
+        self._flush_logs()
 
         # Main loop
         running = True
@@ -331,41 +395,53 @@ class Open3DRenderClient:
                 # Wait for command from host
                 if self.socket.poll(1000):  # 1s timeout
                     message = self.socket.recv_json()
+                    cmd = message.get('cmd', 'UNKNOWN')
+                    self.log.debug(f"Received command: {cmd}")
+                    self._flush_logs()
+
                     response = self._handle_command(message)
                     self._send(response)
+
+                    self.log.debug(f"Response sent: ok={response.get('ok')}")
+                    self._flush_logs()
 
                     if response.get('quit'):
                         running = False
 
             except KeyboardInterrupt:
-                print(f"\n[CLIENT-{self.client_id}] Interrupted")
+                self.log.info("Interrupted by user")
+                self._flush_logs()
                 break
             except Exception as e:
-                print(f"[CLIENT-{self.client_id}] Error: {e}")
-                import traceback
-                traceback.print_exc()
+                self.log.exception(f"Error in main loop: {e}")
+                self._flush_logs()
 
         self.shutdown()
 
     def shutdown(self):
         """Clean shutdown."""
-        print(f"[CLIENT-{self.client_id}] Shutting down...")
+        self.log.info("Shutting down...")
+        self._flush_logs()
         if self.socket:
             self.socket.close()
         if self.context:
             self.context.term()
-        print(f"[CLIENT-{self.client_id}] Done")
+        self.log.info("Done")
+        self._flush_logs()
 
 
 def setup_logger(client_id):
-    """Setup file logger for this client."""
-    log_file = f"log_cl_{client_id}.log"
+    """Setup file logger for this client with immediate flushing."""
+    # Use absolute path accessible from both WSL and Windows
+    import os
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    log_file = os.path.join(script_dir, f"log_cl_{client_id}.log")
 
     # Create logger
     logger = logging.getLogger(f"client_{client_id}")
     logger.setLevel(logging.DEBUG)
 
-    # File handler
+    # File handler with immediate flush (buffering=1 for line buffering)
     fh = logging.FileHandler(log_file, mode='w')
     fh.setLevel(logging.DEBUG)
 
@@ -373,14 +449,19 @@ def setup_logger(client_id):
     ch = logging.StreamHandler()
     ch.setLevel(logging.DEBUG)
 
-    # Format
-    formatter = logging.Formatter('%(asctime)s [CLIENT-%(name)s] %(message)s',
-                                  datefmt='%H:%M:%S')
+    # Format with more detail for debugging
+    formatter = logging.Formatter(
+        '%(asctime)s.%(msecs)03d [CLIENT-%(name)s] %(levelname)s: %(message)s',
+        datefmt='%H:%M:%S'
+    )
     fh.setFormatter(formatter)
     ch.setFormatter(formatter)
 
     logger.addHandler(fh)
     logger.addHandler(ch)
+
+    # Log the actual path being used
+    logger.info(f"Logging to: {log_file}")
 
     return logger
 

@@ -1,78 +1,109 @@
 # Transformer MSU Visualizer
 
-Point cloud visualizer for n-dimensional scatter plot data using a PyQt5 GUI with embedded Open3D rendering (offscreen render → captured frames shown in Qt).
+Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
 
-## Basic functionality (current)
+## Versions
 
-- Visualizes a **time-series / list of point clouds** (`xyzsc_list`), selectable via an array index slider.
-- Renders Open3D **offscreen** and displays frames in a Qt widget.
-- Controls:
-  - Array navigation (slider)
-  - Point size **multiplier** (applied on top of a per-frame base size derived from the `s` column)
-  - Background color (RGB sliders)
-  - Lighting toggle
-  - Show normals toggle
-  - Auto-play animation + FPS control
-  - Reset view button
-  - Generate test data button
-- Mouse interaction:
-  - Left-drag: rotate
-  - Wheel: zoom
+| Version | Status | Description |
+|---------|--------|-------------|
+| v3.4 | **Working reference** | Single window, single Open3D instance |
+| v3.5 | Dead branch | Multiport investigation (abandoned) |
+| v3.6 | **Active** | Multi-viewport via ZMQ + WSL remote rendering |
 
-## Data format
+## Data Format
 
 **XYZSC arrays**: each point has 5 components:
+- `x, y, z` - 3D position
+- `s` - size
+- `c` - color (packed RGB integer: `0xRRGGBB`)
 
-- `x, y, z` — 3D position
-- `s` — size
-- `c` — color (packed RGB integer: `0xRRGGBB`)
+Provide data as a list of arrays for animation/time-series visualization.
 
-Provide data as a **list of arrays** for animation/time-series visualization.
+## v3.4 - Single Window Reference
+
+Working single-window visualizer with all core features:
+- Offscreen Open3D rendering displayed in Qt widget
+- Mouse controls: left-drag rotate, wheel zoom
+- UI: array navigation, point size, background color, animation
+
+```bash
+python vis_v3.4.py
+```
+
+## v3.6 - Multi-Viewport with ZMQ
+
+Remote rendering architecture: Qt host on Windows, Open3D clients in WSL.
+
+### Architecture
+
+```
+Windows (Qt Host)                    WSL (Render Clients)
++------------------+                 +------------------+
+| PyQt6 MainWindow |                 | Client 0         |
+|   2x2 Viewports  |    ZMQ ROUTER   |   Open3D         |
+|   Control Panel  |<--------------->|   Offscreen      |
++------------------+    /DEALER      +------------------+
+                                     | Client 1, 2, 3...|
+                                     +------------------+
+```
+
+### Data Flow
+
+1. Host generates frames, writes to `temp/frames.pkl`
+2. Host sends `LOAD_FRAMES_FILE` command (relative path)
+3. Clients load pickle file, store frames locally
+4. Host sends camera/render commands per viewport
+5. Clients render and return image bytes via ZMQ
+
+### Running
+
+```bash
+# Windows - starts Qt host and auto-spawns WSL clients
+python vis_v3.6.test_qt_zmq.py
+```
+
+### ZMQ Commands
+
+| Command | Description |
+|---------|-------------|
+| `LOAD_FRAMES_FILE` | Load frames from pickle (relative path) |
+| `SET_FRAME_INDEX` | Select frame to display |
+| `SET_CAMERA` | Set distance/azimuth/elevation |
+| `SET_BACKGROUND` | Set background RGB |
+| `SET_POINT_SIZE` | Set point size |
+| `RESIZE` | Resize render buffer |
+| `RENDER` | Request rendered image |
+| `QUIT` | Shutdown client |
+
+### Known Issues
+
+- **Renderer deletion crashes Open3D** - Old renderers stashed instead of deleted (small memory leak)
+- **Render throttling** - Max 50ms between renders during mouse interaction
 
 ## Installation
 
-Create a dedicated conda environment (recommended for stability):
-
+**Windows (Qt Host):**
 ```bash
-mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt open3d
+pip install PyQt6 numpy pyzmq
 ```
 
-Tested versions (Jan 2026):
-
-- Python 3.14
-- NumPy 2.4.1
-- Open3D 0.19.0
-
-## Usage
-
-Minimal usage with your own `xyzsc_list`:
-
-```python
-from vis_v3 import vis_app
-
-# xyzsc_list: list of (N, 5) arrays: [x, y, z, size, color]
-xyzsc_list = [...]
-
-vis_app(xyzsc_list)
-```
-
-To run built-in test data:
-
+**WSL (Render Clients):**
 ```bash
-python vis_v3.py
+# Using uv (recommended)
+cd /mnt/d/development/Transformer_MSU_scripts
+uv sync
 ```
 
-## Notes / known issues
+Tested: Python 3.12+, NumPy 2.4, Open3D 0.19, PyQt6 6.x, pyzmq 26.x
 
-- Uses Open3D offscreen rendering (`visible=False`) to avoid conflicts with Qt’s event loop (?).
-- Resize handling recreates the Open3D window (may be unstable on some setups).
-- Camera state is preserved best-effort across frame changes and resizes.
+## Files
 
-## Known bugs/limitations
-
-- Usable but a bit slow at 50k points. before seemd better (circles w/ same color inctead of squares w/ varying colors?).
-- Rotation with mouse is a bit laggy - needs making sure intermediate not yet restored state isn't yet sved a s good
- Scale of arrows changes with point size, but should be calibrated - needs probably 2 separate point clouds.
-
-
-# run test: python vis_v3.6.test_qt_zmq.py
+```
+vis_v3.4.py              # Single-window reference (working)
+vis_v3.5.*.py            # Multiport investigation (dead branch)
+vis_v3.6.test_qt_zmq.py  # Qt host + ZMQ server
+vis_v3.6.test_cli_zmq.py # WSL render client
+run_wsl_vis_clients_v3.6.test.sh    # WSL client launcher script
+temp/frames.pkl          # Shared frame data (runtime)
+log_cl_*.log             # Client debug logs
+```
