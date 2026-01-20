@@ -157,14 +157,6 @@ class ZMQHostThread(QThread):
         if len(self._in_flight_history) > self._in_flight_history_max:
             self._in_flight_history.pop(0)
 
-    def _should_skip_command(self, cmd):
-        """Check if this command should be skipped (disabled - render gating handles backpressure)."""
-        return False  # Render-in-flight gating at viewport level handles backpressure
-
-    def set_in_flight_threshold(self, value):
-        """Set the in-flight threshold for load shedding."""
-        self._in_flight_threshold = value
-
     def _log_queue_stats(self):
         """Log queue statistics."""
         total_in_flight = sum(self.in_flight.values())
@@ -228,6 +220,7 @@ class ViewportWidget(QLabel):
         self.camera_distance = 15.0
         self.camera_azimuth = 0.0
         self.camera_elevation = 30.0
+        self.camera_center = [0.0, 0.0, 0.0]  # Pan target (x, y, z)
 
         # Mouse
         self.last_mouse_pos = None
@@ -323,7 +316,8 @@ class ViewportWidget(QLabel):
                     'cmd': 'SET_CAMERA',
                     'distance': self.camera_distance,
                     'azimuth': self.camera_azimuth,
-                    'elevation': self.camera_elevation
+                    'elevation': self.camera_elevation,
+                    'center': self.camera_center
                 })
                 self._camera_dirty = False
             self.send_command(self.client_id, {'cmd': 'RENDER'})
@@ -337,12 +331,34 @@ class ViewportWidget(QLabel):
             return
 
         if event.buttons() & Qt.MouseButton.LeftButton:
+            # Rotate camera (orbit)
             dx = event.position().x() - self.last_mouse_pos[0]
             dy = event.position().y() - self.last_mouse_pos[1]
 
             self.camera_azimuth -= dx * 0.5
             self.camera_elevation += dy * 0.5
             self.camera_elevation = np.clip(self.camera_elevation, -89, 89)
+
+            self._camera_dirty = True
+            self.request_render()
+
+        elif event.buttons() & Qt.MouseButton.RightButton:
+            # Pan camera (move center)
+            dx = event.position().x() - self.last_mouse_pos[0]
+            dy = event.position().y() - self.last_mouse_pos[1]
+
+            # Scale pan by distance for consistent feel
+            pan_scale = self.camera_distance * 0.002
+
+            # Calculate pan in camera-relative coordinates
+            azimuth_rad = np.radians(self.camera_azimuth)
+            # Right vector (perpendicular to view direction in XZ plane)
+            right_x = np.cos(azimuth_rad)
+            right_z = -np.sin(azimuth_rad)
+            # Up is always Y
+            self.camera_center[0] -= dx * pan_scale * right_x
+            self.camera_center[2] -= dx * pan_scale * right_z
+            self.camera_center[1] += dy * pan_scale
 
             self._camera_dirty = True
             self.request_render()
@@ -541,17 +557,6 @@ class MainWindow(QMainWindow):
         self.timing_label = QLabel("Render: -- ms")
         status_layout.addWidget(self.timing_label)
 
-        # In-flight threshold slider for load shedding
-        status_layout.addWidget(QLabel("In-flight threshold:"))
-        self.in_flight_slider = QSlider(Qt.Orientation.Horizontal)
-        self.in_flight_slider.setRange(1, 500)
-        self.in_flight_slider.setValue(15)
-        self.in_flight_slider.valueChanged.connect(self._on_in_flight_threshold_changed)
-        status_layout.addWidget(self.in_flight_slider)
-
-        self.in_flight_label = QLabel("15")
-        status_layout.addWidget(self.in_flight_label)
-
         layout.addWidget(status_group)
 
         # Array Navigation
@@ -586,6 +591,18 @@ class MainWindow(QMainWindow):
         pc_layout.addWidget(self.point_size_label)
 
         layout.addWidget(pc_group)
+
+        # Camera
+        camera_group = QGroupBox("Camera")
+        camera_layout = QVBoxLayout()
+        camera_group.setLayout(camera_layout)
+
+        self.perspective_checkbox = QCheckBox("Perspective (uncheck for Orthographic)")
+        self.perspective_checkbox.setChecked(True)
+        self.perspective_checkbox.stateChanged.connect(self._on_perspective_changed)
+        camera_layout.addWidget(self.perspective_checkbox)
+
+        layout.addWidget(camera_group)
 
         # Background
         bg_group = QGroupBox("Background")
@@ -723,10 +740,11 @@ class MainWindow(QMainWindow):
         self.zmq_thread.send_to_all({'cmd': 'SET_BACKGROUND', 'r': r, 'g': g, 'b': b})
         self._render_all()
 
-    def _on_in_flight_threshold_changed(self, value):
-        """Handle in-flight threshold slider change."""
-        self.in_flight_label.setText(str(value))
-        self.zmq_thread.set_in_flight_threshold(value)
+    def _on_perspective_changed(self, state):
+        """Handle perspective toggle."""
+        is_perspective = (state == Qt.CheckState.Checked.value)
+        self.zmq_thread.send_to_all({'cmd': 'SET_PROJECTION', 'perspective': is_perspective})
+        self._render_all()
 
     def _on_auto_play_changed(self, state):
         """Handle auto-play toggle."""
@@ -774,17 +792,20 @@ class MainWindow(QMainWindow):
         default_distance = 15.0
         default_azimuth = 0.0
         default_elevation = 30.0
+        default_center = [0.0, 0.0, 0.0]
 
         for vp in self.viewports:
             vp.camera_distance = default_distance
             vp.camera_azimuth = default_azimuth
             vp.camera_elevation = default_elevation
+            vp.camera_center = default_center.copy()
 
         self.zmq_thread.send_to_all({
             'cmd': 'SET_CAMERA',
             'distance': default_distance,
             'azimuth': default_azimuth,
-            'elevation': default_elevation
+            'elevation': default_elevation,
+            'center': default_center
         })
         self._render_all()
 

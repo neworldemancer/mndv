@@ -61,6 +61,7 @@ class Open3DRenderClient:
         # Settings
         self.background_color = [0.1, 0.1, 0.1, 1.0]
         self.point_size = 5.0
+        self.is_perspective = True  # False for orthographic
 
         # ZMQ
         self.context = None
@@ -151,6 +152,24 @@ class Open3DRenderClient:
         up = [0, 1, 0]
 
         self.scene.camera.look_at(self.camera_center.tolist(), eye.tolist(), up)
+
+        # Set projection mode
+        aspect = self.width / self.height if self.height > 0 else 1.0
+        if self.is_perspective:
+            fov = 60.0  # Field of view in degrees
+            near = 0.1
+            far = 1000.0
+            self.scene.camera.set_projection(fov, aspect, near, far,
+                                              o3d.visualization.rendering.Camera.FovType.Vertical)
+        else:
+            # Orthographic - use distance to set view volume
+            ortho_scale = self.camera_distance * 0.5
+            self.scene.camera.set_projection(
+                o3d.visualization.rendering.Camera.Projection.Ortho,
+                -ortho_scale * aspect, ortho_scale * aspect,
+                -ortho_scale, ortho_scale,
+                0.1, 1000.0)
+
         self._camera_dirty = False
 
     def resize(self, width, height):
@@ -187,11 +206,13 @@ class Open3DRenderClient:
             if old_cloud is not None:
                 self.cloud = old_cloud
                 self.scene.add_geometry("cloud", self.cloud, self.material)
-                self._update_camera()
 
             # Restore frames
             self.frames = old_frames
             self.current_frame_idx = old_frame_idx
+
+            # Mark camera dirty so next render updates projection with new aspect ratio
+            self._camera_dirty = True
             return True
 
         except Exception as e:
@@ -230,7 +251,7 @@ class Open3DRenderClient:
             self.log.exception(f"set_points error: {e}")
             return False
 
-    def set_camera(self, distance=None, azimuth=None, elevation=None, apply_now=False):
+    def set_camera(self, distance=None, azimuth=None, elevation=None, center=None, apply_now=False):
         """Set camera parameters.
 
         By default, camera is stored but not applied to Open3D until render.
@@ -242,6 +263,8 @@ class Open3DRenderClient:
             self.camera_azimuth = float(azimuth)
         if elevation is not None:
             self.camera_elevation = float(np.clip(elevation, -89, 89))
+        if center is not None:
+            self.camera_center = np.array(center, dtype=np.float64)
 
         self._camera_dirty = True
         if apply_now:
@@ -264,6 +287,12 @@ class Open3DRenderClient:
             if self.cloud is not None:
                 self.scene.remove_geometry("cloud")
                 self.scene.add_geometry("cloud", self.cloud, self.material)
+        return True
+
+    def set_projection(self, perspective=True):
+        """Set camera projection mode (perspective or orthographic)."""
+        self.is_perspective = perspective
+        self._camera_dirty = True  # Will update on next render
         return True
 
     def render(self, force=False):
@@ -382,17 +411,18 @@ class Open3DRenderClient:
                 if idx != self.current_frame_idx:
                     self.current_frame_idx = idx
                     self._frame_dirty = True  # Geometry update deferred to render
+                    self._camera_dirty = True  # Will need to update camera if centered on data
                 response['ok'] = True
             else:
                 response['ok'] = False
                 response['error'] = f'Frame index {idx} out of range (0-{len(self.frames)-1})'
 
         elif cmd == 'SET_CAMERA':
-            # Droppable command - skip actual Open3D call if overloaded
             response['ok'] = self.set_camera(
                 distance=request.get('distance'),
                 azimuth=request.get('azimuth'),
-                elevation=request.get('elevation')
+                elevation=request.get('elevation'),
+                center=request.get('center')
             )
 
         elif cmd == 'SET_BACKGROUND':
@@ -404,6 +434,9 @@ class Open3DRenderClient:
 
         elif cmd == 'SET_POINT_SIZE':
             response['ok'] = self.set_point_size(request.get('size', 5.0))
+
+        elif cmd == 'SET_PROJECTION':
+            response['ok'] = self.set_projection(request.get('perspective', True))
 
         elif cmd == 'RESIZE':
             new_width = request.get('width', self.width)

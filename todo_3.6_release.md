@@ -17,11 +17,11 @@
 - [x] Add exit button
 
 ## Camera Controls (Host + Client)
-- [ ] Add pan control (right-drag) - Host UI
-- [ ] Add SET_CAMERA_CENTER ZMQ command - Client
-- [ ] Add perspective toggle checkbox - Host
-- [ ] Add SET_PERSPECTIVE ZMQ command - Client
-- [ ] When the frame size changes, the aspect ratio get wrong. Fix that - Client(?) 
+- [x] Add pan control (right-drag) - Host UI
+- [x] Add SET_CAMERA_CENTER ZMQ command - Client (via SET_CAMERA 'center' param)
+- [x] Add perspective toggle checkbox - Host
+- [x] Add SET_PROJECTION ZMQ command - Client
+- [x] Fix aspect ratio on resize - Client (_camera_dirty after resize) 
 
 ## Normal Vectors (Host + Client)
 - [ ] Add normals checkbox - Host
@@ -54,3 +54,8 @@
 - Added FPS slider (1-30) with label
 - Added reset view button
 - Added exit button
+
+### 2026-01-20: ZMQ Queue optimization
+- queue throttling implemented for RENDER, SET_FRAME_INDEX commands
+- on client rendering side - apllies state only before actual render
+- prevents flooding the client with too many requests (when queue reaches ~200 commands client hangs)
