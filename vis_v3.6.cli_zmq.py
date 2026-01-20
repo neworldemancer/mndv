@@ -103,23 +103,14 @@ class Open3DRenderClient:
         """
         import sys
 
-        self.log.info(f"=== _initialize_renderer {self.width}x{self.height} ===")
-        self._flush_logs()
-
         try:
             if self.renderer is not None:
                 # Stash old renderer (deleting it crashes Open3D)
-                self.log.info(f"  Stashing old renderer (total: {len(self.renderers_old) + 1})")
                 self.scene = None
                 self.cloud = None
                 self.material = None
                 self.renderers_old.append(self.renderer)
                 self.renderer = None
-                self._flush_logs()
-
-            # Create new renderer
-            self.log.info("  Creating new OffscreenRenderer...")
-            self._flush_logs()
 
             self.renderer = o3d.visualization.rendering.OffscreenRenderer(
                 self.width, self.height
@@ -132,14 +123,11 @@ class Open3DRenderClient:
             self.material.shader = "defaultUnlit"
             self.material.point_size = self.point_size
 
-            self.log.info(f"=== _initialize_renderer SUCCESS {self.width}x{self.height} ===")
-            self._flush_logs()
+            self.log.info(f"Renderer initialized {self.width}x{self.height}")
             return True
 
         except Exception as e:
-            self.log.exception(f"=== _initialize_renderer FAILED: {e} ===")
-            sys.stdout.flush()
-            self._flush_logs()
+            self.log.exception(f"Renderer init failed: {e}")
             return False
 
     def _flush_logs(self):
@@ -175,9 +163,6 @@ class Open3DRenderClient:
             self.log.warning(f"Resize rejected: invalid dimensions {width}x{height}")
             return False
 
-        self.log.info(f"=== resize {self.width}x{self.height} -> {width}x{height} ===")
-        self._flush_logs()
-
         old_width, old_height = self.width, self.height
         self.width = width
         self.height = height
@@ -191,7 +176,7 @@ class Open3DRenderClient:
 
         try:
             if not self._initialize_renderer():
-                self.log.error("  resize failed: _initialize_renderer() returned False")
+                self.log.error(f"Resize failed {old_width}x{old_height} -> {width}x{height}")
                 self.width, self.height = old_width, old_height
                 return False
 
@@ -207,14 +192,10 @@ class Open3DRenderClient:
             # Restore frames
             self.frames = old_frames
             self.current_frame_idx = old_frame_idx
-
-            self.log.info(f"=== resize SUCCESS {self.width}x{self.height} ===")
-            self._flush_logs()
             return True
 
         except Exception as e:
-            self.log.exception(f"=== resize FAILED: {e} ===")
-            self._flush_logs()
+            self.log.exception(f"Resize failed: {e}")
             self.width, self.height = old_width, old_height
             return False
 
@@ -243,7 +224,6 @@ class Open3DRenderClient:
             self.camera_center = np.array(bbox.get_center())
             self._update_camera()
 
-            self.log.info(f"Set {len(xyz)} points")
             return True
 
         except Exception as e:
@@ -319,12 +299,8 @@ class Open3DRenderClient:
             eps = random.normalvariate(0, 1)  # Standard normal
             if eps > delta:
                 self._render_skips += 1
-                self.log.debug(f"SKIP render (time={time_since_last:.1f}ms, avg={avg_render_time:.1f}ms) std={std_render_time:.1f}ms eps={eps:.2f} delta={delta:.2f} skips={self._render_skips}/{self._render_total})")
-                 # Return cached image
                 img, cached_ms = self._cached_render
-                return img, 0.0, True  # Return cached, 0ms indicates cached
-            else:
-                self.log.debug(f"FORCE render (time={time_since_last:.1f}ms < avg={avg_render_time:.1f}ms)")
+                return img, 0.0, True  # Return cached
 
         # Apply deferred camera update
         t0 = time.perf_counter()
@@ -333,7 +309,6 @@ class Open3DRenderClient:
             xyz, colors = self.frames[self.current_frame_idx]
             self.set_points(xyz, colors)
             self._frame_dirty = False
-            self.log.info(f"  -> Updated geometry for frame {self.current_frame_idx}")
 
         if self._camera_dirty:
             self._update_camera()
@@ -353,8 +328,6 @@ class Open3DRenderClient:
         # Cache the result
         self._cached_render = (img_array.copy(), render_ms)
         self._last_render_time = t1
-
-        self.log.debug(f"Rendered {img_array.shape} in {render_ms:.1f}ms (avg={avg_render_time:.1f}ms)")
 
         return img_array, render_ms, False
 
@@ -440,23 +413,18 @@ class Open3DRenderClient:
             response['height'] = self.height
 
         elif cmd == 'RENDER':
-            self.log.info(f"RENDER received (frame_dirty={self._frame_dirty})")
-            # Update geometry if frame changed (deferred from SET_FRAME_INDEX)
-
-
             result = self.render()
             if result is not None:
                 img, render_ms, is_cached = result
-                self._cached_render = (img.copy(), render_ms)  # Cache it
+                self._cached_render = (img.copy(), render_ms)
                 response['ok'] = True
                 response['shape'] = list(img.shape)
                 response['dtype'] = str(img.dtype)
                 response['render_ms'] = render_ms
                 response['is_cached'] = is_cached
                 response['image_bytes'] = img.tobytes().hex()
-                self.log.info(f"  -> Rendered in {render_ms:.1f}ms (cached={is_cached})")
             else:
-                self.log.error(f"  -> RENDER FAILED - result is None")
+                self.log.error("RENDER failed - result is None")
             return response
 
         elif cmd == 'QUIT':
@@ -482,8 +450,6 @@ class Open3DRenderClient:
         self.socket.setsockopt(zmq.IDENTITY, identity)
 
         server_addr = f"tcp://{self.host}:{self.port}"
-        self.log.info(f"Connecting to {server_addr}...")
-        self._flush_logs()
 
         self.socket.setsockopt(zmq.SNDHWM, 0)  # No send high-water mark
         self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
@@ -498,8 +464,7 @@ class Open3DRenderClient:
             'height': self.height
         })
 
-        self.log.info("Connected and registered")
-        self._flush_logs()
+        self.log.info("Connected")
 
         # Main loop
         running = True
@@ -524,9 +489,6 @@ class Open3DRenderClient:
                     self._send(response)
                     self.total_sent += 1
 
-                    self.log.debug(f"Response sent: ok={response.get('ok')}")
-                    self._flush_logs()
-
                     # Log queue stats periodically (every 2 seconds)
                     now = time.time()
                     if now - self._last_log_time >= 2.0:
@@ -548,18 +510,12 @@ class Open3DRenderClient:
                     self._estimated_queue = 0
                     self._update_queue_history(self._estimated_queue)
 
-                    self.log.debug(
-                        f"Received command: {cmd} (queue~={self._estimated_queue}, interval={interval_ms:.1f}ms)")
-                    self._flush_logs()
-
             except KeyboardInterrupt:
-                self.log.info("Interrupted by user")
-                self._flush_logs()
+                self.log.info("Interrupted")
                 break
 
             except Exception as e:
-                self.log.exception(f"Error in main loop: {e}")
-                self._flush_logs()
+                self.log.exception(f"Error: {e}")
 
 
         self.shutdown()
@@ -605,13 +561,11 @@ class Open3DRenderClient:
 
     def shutdown(self):
         """Clean shutdown."""
-        self.log.info("Shutting down...")
-        self._flush_logs()
         if self.socket:
             self.socket.close()
         if self.context:
             self.context.term()
-        self.log.info("Done")
+        self.log.info("Shutdown complete")
         self._flush_logs()
 
 

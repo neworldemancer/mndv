@@ -264,7 +264,6 @@ class ViewportWidget(QLabel):
         """Set image from bytes."""
         was_pending = self._render_pending
         self._render_in_flight = False  # Render complete
-        # print(f"[VP{self.client_id}] RENDER complete ({render_ms:.1f}ms, pending={was_pending})")
 
         # If we had pending requests while waiting, trigger catch-up
         if self._render_pending:
@@ -381,7 +380,6 @@ class ViewportWidget(QLabel):
             self.render_width = self._pending_width
             self.render_height = self._pending_height
 
-            print(f"[VP{self.client_id}] Resize: {old_width}x{old_height} -> {self.render_width}x{self.render_height}")
 
             # Send resize command to client
             if self.send_command:
