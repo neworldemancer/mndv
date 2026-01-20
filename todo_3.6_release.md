@@ -38,14 +38,14 @@
 - [x] Update readme.md with project status
 
 ## Testing & Polish - 2 - will be 3.6.1  patch
+- [x] Add antialiasing/rendering options selection (MSAA, AA, AO, PostProc, Shadows)
+- [x] Add point-idx-query on click (render ID map, middle-click to query)
+- [ ] Clarify in readme: size/transparency capabilities with current rendering
+- [ ] Multi-head data generation with dynamic grid layout
 - [ ] Full integration test all features
 - [ ] Update CLAUDE.md documentation
 - [ ] Update readme.md with project status
 - [ ] Clean up test files or mark as deprecated
-- [ ] Add point-idx-query on click (I guess - render id map, then fetch pixel color. ensure no antialiasing/scaling is applied., proper nearest calc in query - just ideas here, feel free to improve)
-- [ ] Add antialiasing options selection.
-- [ ] Clarify in readme: is it possible to set size with current rendering? is it possible to set transparency per point in point cloud/vectors? Or i would need to make custom shaders for that?
-- [ ] input dimension of "heads" in gen data field - generate as many different seqs, save in saparate frames_{h_idx:03d}, then make as many frames as needed arranged closest to square, but with divisors if possible with ratio 0.8..1.2 of nuymber of els. create as many clients then, and windows with renderer.
 
 ---
 
@@ -84,3 +84,23 @@
 - Updated CLAUDE.md with project evolution, architecture decisions, and current status
 - Updated readme.md with v3.6 feature complete status and full command reference
 - Frame pickle format documented: (xyz, colors) or (xyz, colors, normals)
+
+### 2026-01-21: Rendering Settings (v3.6.1)
+- Host: Added "Rendering" group box with all View options
+  - MSAA dropdown (1/Off, 2, 4, 8)
+  - Antialiasing checkbox + Temporal AA sub-option
+  - Ambient Occlusion checkbox + SSCT sub-option
+  - Post Processing checkbox
+  - Shadows checkbox + Type dropdown (PCF, VSM)
+- Client: Added `_apply_rendering_settings()` via `renderer.scene.view`
+- Client: Added SET_RENDERING command handler
+- Dependent sub-options enable/disable based on parent checkbox state
+
+### 2026-01-21: Point Index Query (v3.6.1)
+- Host: Middle-click on viewport queries point at cursor position
+- Host: Scales widget coordinates to render coordinates
+- Host: Displays point index in status label
+- Client: `_query_point_at(x, y)` renders ID map with index-encoded colors
+- Client: ID encoding: RGB where index = R + G*256 + B*65536 (24-bit = 16M points)
+- Client: Temporarily disables AA/MSAA/post-processing for accurate pixel lookup
+- Client: QUERY_POINT command returns point_index (-1 if background)

@@ -14,7 +14,7 @@ import numpy as np
 import zmq
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QHBoxLayout, QGridLayout, QLabel, QPushButton,
-                             QSlider, QGroupBox, QCheckBox)
+                             QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget)
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage
 
@@ -325,6 +325,17 @@ class ViewportWidget(QLabel):
     def mousePressEvent(self, event):
         self.last_mouse_pos = (event.position().x(), event.position().y())
 
+        # Middle-click: query point at cursor
+        if event.button() == Qt.MouseButton.MiddleButton:
+            x = int(event.position().x())
+            y = int(event.position().y())
+            # Scale to render coordinates (widget may be scaled)
+            scale_x = self.render_width / self.width() if self.width() > 0 else 1
+            scale_y = self.render_height / self.height() if self.height() > 0 else 1
+            render_x = int(x * scale_x)
+            render_y = int(y * scale_y)
+            self._query_point_at(render_x, render_y)
+
     def mouseMoveEvent(self, event):
         if self.last_mouse_pos is None:
             self.last_mouse_pos = (event.position().x(), event.position().y())
@@ -388,6 +399,15 @@ class ViewportWidget(QLabel):
             self._pending_height = new_height
             # Debounce: wait 200ms after last resize before sending to client
             self._resize_timer.start(200)
+
+    def _query_point_at(self, x, y):
+        """Query point index at render coordinates."""
+        if self.send_command:
+            self.send_command(self.client_id, {
+                'cmd': 'QUERY_POINT',
+                'x': x,
+                'y': y
+            })
 
     def _do_resize(self):
         """Actually send resize command after debounce delay."""
@@ -531,22 +551,31 @@ class MainWindow(QMainWindow):
         # Print notable responses
         if 'frame_count' in response:
             print(f"[HOST] Client {client_id}: loaded {response['frame_count']} frames")
+        elif 'point_index' in response:
+            idx = response['point_index']
+            x, y = response.get('query_x', 0), response.get('query_y', 0)
+            if idx >= 0:
+                print(f"[HOST] Client {client_id}: Point at ({x},{y}) = index {idx}")
+                self.status_label.setText(f"Point: {idx}")
+            else:
+                print(f"[HOST] Client {client_id}: No point at ({x},{y})")
+                self.status_label.setText("Point: (none)")
         elif 'error' in response:
             print(f"[HOST] Client {client_id} error: {response['error']}")
 
     def _create_control_panel(self):
-        """Create control panel."""
+        """Create control panel with tabs."""
         panel = QWidget()
         panel.setMaximumWidth(350)
         layout = QVBoxLayout()
         panel.setLayout(layout)
 
-        title = QLabel("ZMQ Host (v3.6)")
+        title = QLabel("ZMQ Host (v3.6.1)")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-weight: bold; font-size: 16px; padding: 10px;")
         layout.addWidget(title)
 
-        # Status
+        # Status (always visible)
         status_group = QGroupBox("Status")
         status_layout = QVBoxLayout()
         status_group.setLayout(status_layout)
@@ -558,6 +587,15 @@ class MainWindow(QMainWindow):
         status_layout.addWidget(self.timing_label)
 
         layout.addWidget(status_group)
+
+        # Tab widget
+        tabs = QTabWidget()
+        layout.addWidget(tabs)
+
+        # === TAB 1: Data ===
+        tab1 = QWidget()
+        tab1_layout = QVBoxLayout()
+        tab1.setLayout(tab1_layout)
 
         # Array Navigation
         array_group = QGroupBox("Array Navigation")
@@ -573,7 +611,7 @@ class MainWindow(QMainWindow):
         self.array_label = QLabel("Array: 0/0")
         array_layout.addWidget(self.array_label)
 
-        layout.addWidget(array_group)
+        tab1_layout.addWidget(array_group)
 
         # Point Cloud Controls
         pc_group = QGroupBox("Point Cloud")
@@ -590,7 +628,7 @@ class MainWindow(QMainWindow):
         self.point_size_label = QLabel(f"{POINT_SIZE_SLIDER_DEFAULT / 20.0:.2f}x")
         pc_layout.addWidget(self.point_size_label)
 
-        layout.addWidget(pc_group)
+        tab1_layout.addWidget(pc_group)
 
         # Normals
         normals_group = QGroupBox("Normals")
@@ -622,37 +660,7 @@ class MainWindow(QMainWindow):
         self.normal_color_label = QLabel("0.80")
         normals_layout.addWidget(self.normal_color_label)
 
-        layout.addWidget(normals_group)
-
-        # Camera
-        camera_group = QGroupBox("Camera")
-        camera_layout = QVBoxLayout()
-        camera_group.setLayout(camera_layout)
-
-        self.perspective_checkbox = QCheckBox("Perspective (uncheck for Orthographic)")
-        self.perspective_checkbox.setChecked(True)
-        self.perspective_checkbox.stateChanged.connect(self._on_perspective_changed)
-        camera_layout.addWidget(self.perspective_checkbox)
-
-        layout.addWidget(camera_group)
-
-        # Background
-        bg_group = QGroupBox("Background")
-        bg_layout = QVBoxLayout()
-        bg_group.setLayout(bg_layout)
-
-        for color, initial in [("Red", DEFAULT_BACKGROUND[0]),
-                               ("Green", DEFAULT_BACKGROUND[1]),
-                               ("Blue", DEFAULT_BACKGROUND[2])]:
-            bg_layout.addWidget(QLabel(f"{color}:"))
-            slider = QSlider(Qt.Orientation.Horizontal)
-            slider.setRange(0, 100)
-            slider.setValue(int(initial * 100))
-            slider.valueChanged.connect(self._on_background_changed)
-            bg_layout.addWidget(slider)
-            setattr(self, f"{color.lower()}_slider", slider)
-
-        layout.addWidget(bg_group)
+        tab1_layout.addWidget(normals_group)
 
         # Animation Controls
         anim_group = QGroupBox("Animation")
@@ -673,7 +681,7 @@ class MainWindow(QMainWindow):
         self.fps_label = QLabel("5 FPS")
         anim_layout.addWidget(self.fps_label)
 
-        layout.addWidget(anim_group)
+        tab1_layout.addWidget(anim_group)
 
         # Actions
         actions_group = QGroupBox("Actions")
@@ -696,8 +704,111 @@ class MainWindow(QMainWindow):
         exit_btn.clicked.connect(self.close)
         actions_layout.addWidget(exit_btn)
 
-        layout.addWidget(actions_group)
-        layout.addStretch()
+        tab1_layout.addWidget(actions_group)
+        tab1_layout.addStretch()
+
+        tabs.addTab(tab1, "Data")
+
+        # === TAB 2: View ===
+        tab2 = QWidget()
+        tab2_layout = QVBoxLayout()
+        tab2.setLayout(tab2_layout)
+
+        # Camera
+        camera_group = QGroupBox("Camera")
+        camera_layout = QVBoxLayout()
+        camera_group.setLayout(camera_layout)
+
+        self.perspective_checkbox = QCheckBox("Perspective (uncheck for Ortho)")
+        self.perspective_checkbox.setChecked(True)
+        self.perspective_checkbox.stateChanged.connect(self._on_perspective_changed)
+        camera_layout.addWidget(self.perspective_checkbox)
+
+        tab2_layout.addWidget(camera_group)
+
+        # Rendering Settings
+        render_group = QGroupBox("Rendering")
+        render_layout = QVBoxLayout()
+        render_group.setLayout(render_layout)
+
+        # MSAA
+        msaa_row = QHBoxLayout()
+        msaa_row.addWidget(QLabel("MSAA:"))
+        self.msaa_combo = QComboBox()
+        self.msaa_combo.addItems(["1 (Off)", "2", "4", "8"])
+        self.msaa_combo.setCurrentIndex(0)
+        self.msaa_combo.currentIndexChanged.connect(self._on_rendering_changed)
+        msaa_row.addWidget(self.msaa_combo)
+        render_layout.addLayout(msaa_row)
+
+        # Antialiasing
+        self.aa_checkbox = QCheckBox("Antialiasing (post-process)")
+        self.aa_checkbox.setChecked(False)
+        self.aa_checkbox.stateChanged.connect(self._on_rendering_changed)
+        render_layout.addWidget(self.aa_checkbox)
+
+        self.aa_temporal_checkbox = QCheckBox("  Temporal AA")
+        self.aa_temporal_checkbox.setChecked(False)
+        self.aa_temporal_checkbox.setEnabled(False)
+        self.aa_temporal_checkbox.stateChanged.connect(self._on_rendering_changed)
+        render_layout.addWidget(self.aa_temporal_checkbox)
+
+        # Ambient Occlusion
+        self.ao_checkbox = QCheckBox("Ambient Occlusion")
+        self.ao_checkbox.setChecked(False)
+        self.ao_checkbox.stateChanged.connect(self._on_rendering_changed)
+        render_layout.addWidget(self.ao_checkbox)
+
+        self.ao_ssct_checkbox = QCheckBox("  SSCT (cone tracing)")
+        self.ao_ssct_checkbox.setChecked(False)
+        self.ao_ssct_checkbox.setEnabled(False)
+        self.ao_ssct_checkbox.stateChanged.connect(self._on_rendering_changed)
+        render_layout.addWidget(self.ao_ssct_checkbox)
+
+        # Post Processing
+        self.postproc_checkbox = QCheckBox("Post Processing")
+        self.postproc_checkbox.setChecked(True)
+        self.postproc_checkbox.stateChanged.connect(self._on_rendering_changed)
+        render_layout.addWidget(self.postproc_checkbox)
+
+        # Shadowing
+        self.shadow_checkbox = QCheckBox("Shadows")
+        self.shadow_checkbox.setChecked(False)
+        self.shadow_checkbox.stateChanged.connect(self._on_rendering_changed)
+        render_layout.addWidget(self.shadow_checkbox)
+
+        shadow_type_row = QHBoxLayout()
+        shadow_type_row.addWidget(QLabel("  Type:"))
+        self.shadow_type_combo = QComboBox()
+        self.shadow_type_combo.addItems(["PCF", "VSM"])
+        self.shadow_type_combo.setCurrentIndex(0)
+        self.shadow_type_combo.setEnabled(False)
+        self.shadow_type_combo.currentIndexChanged.connect(self._on_rendering_changed)
+        shadow_type_row.addWidget(self.shadow_type_combo)
+        render_layout.addLayout(shadow_type_row)
+
+        tab2_layout.addWidget(render_group)
+
+        # Background
+        bg_group = QGroupBox("Background")
+        bg_layout = QVBoxLayout()
+        bg_group.setLayout(bg_layout)
+
+        for color, initial in [("Red", DEFAULT_BACKGROUND[0]),
+                               ("Green", DEFAULT_BACKGROUND[1]),
+                               ("Blue", DEFAULT_BACKGROUND[2])]:
+            bg_layout.addWidget(QLabel(f"{color}:"))
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(0, 100)
+            slider.setValue(int(initial * 100))
+            slider.valueChanged.connect(self._on_background_changed)
+            bg_layout.addWidget(slider)
+            setattr(self, f"{color.lower()}_slider", slider)
+
+        tab2_layout.addWidget(bg_group)
+        tab2_layout.addStretch()
+
+        tabs.addTab(tab2, "View")
 
         return panel
 
@@ -798,6 +909,40 @@ class MainWindow(QMainWindow):
         gray = value / 100.0
         self.normal_color_label.setText(f"{gray:.2f}")
         self.zmq_thread.send_to_all({'cmd': 'SET_NORMAL_COLOR', 'gray': gray})
+        self._render_all()
+
+    def _on_rendering_changed(self, _=None):
+        """Handle any rendering setting change."""
+        # Enable/disable dependent checkboxes
+        aa_enabled = self.aa_checkbox.isChecked()
+        self.aa_temporal_checkbox.setEnabled(aa_enabled)
+        if not aa_enabled:
+            self.aa_temporal_checkbox.setChecked(False)
+
+        ao_enabled = self.ao_checkbox.isChecked()
+        self.ao_ssct_checkbox.setEnabled(ao_enabled)
+        if not ao_enabled:
+            self.ao_ssct_checkbox.setChecked(False)
+
+        shadow_enabled = self.shadow_checkbox.isChecked()
+        self.shadow_type_combo.setEnabled(shadow_enabled)
+
+        # Get MSAA value from combo
+        msaa_text = self.msaa_combo.currentText()
+        msaa = int(msaa_text.split()[0])  # "1 (Off)" -> 1, "2" -> 2, etc.
+
+        # Send all rendering settings to clients
+        self.zmq_thread.send_to_all({
+            'cmd': 'SET_RENDERING',
+            'msaa': msaa,
+            'antialiasing': aa_enabled,
+            'aa_temporal': self.aa_temporal_checkbox.isChecked(),
+            'ambient_occlusion': ao_enabled,
+            'ao_ssct': self.ao_ssct_checkbox.isChecked(),
+            'post_processing': self.postproc_checkbox.isChecked(),
+            'shadowing': shadow_enabled,
+            'shadow_type': self.shadow_type_combo.currentText()
+        })
         self._render_all()
 
     def _on_auto_play_changed(self, state):

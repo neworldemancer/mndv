@@ -70,6 +70,17 @@ class Open3DRenderClient:
         self.normals_lineset = None  # LineSet geometry for normals
         self._normals_dirty = False  # True when normals need rebuild
 
+        # Rendering settings (View options)
+        self.msaa_samples = 1
+        self.antialiasing = False
+        self.aa_temporal = False
+        self.ambient_occlusion = False
+        self.ao_ssct = False
+        self.post_processing = True
+        self.shadowing = False
+        self.shadow_type = 'PCF'
+        self._rendering_dirty = False
+
         # ZMQ
         self.context = None
         self.socket = None
@@ -379,6 +390,151 @@ class Open3DRenderClient:
             self.log.exception(f"Failed to create normals LineSet: {e}")
             self._normals_dirty = False
 
+    def _apply_rendering_settings(self):
+        """Apply rendering settings to the View object."""
+        if self.renderer is None or self.scene is None:
+            return
+
+        try:
+            view = self.renderer.scene.view
+
+            # MSAA
+            view.set_sample_count(self.msaa_samples)
+
+            # Antialiasing (post-process)
+            view.set_antialiasing(self.antialiasing, self.aa_temporal)
+
+            # Ambient Occlusion
+            view.set_ambient_occlusion(self.ambient_occlusion, self.ao_ssct)
+
+            # Post Processing
+            view.set_post_processing(self.post_processing)
+
+            # Shadowing
+            shadow_type = o3d.visualization.rendering.View.ShadowType.PCF
+            if self.shadow_type == 'VSM':
+                shadow_type = o3d.visualization.rendering.View.ShadowType.VSM
+            view.set_shadowing(self.shadowing, shadow_type)
+
+            self._rendering_dirty = False
+            self.log.info(f"Rendering settings applied: MSAA={self.msaa_samples}, AA={self.antialiasing}")
+
+        except Exception as e:
+            self.log.exception(f"Failed to apply rendering settings: {e}")
+            self._rendering_dirty = False
+
+    def _query_point_at(self, x, y):
+        """Query point index at (x, y) by rendering an ID map.
+
+        Returns point index or -1 if no point at that location.
+        ID map is only rendered on this specific request, not during normal rendering.
+        All rendering settings are restored after the ID map render via try/finally.
+        """
+        if self.renderer is None or self.cloud is None:
+            return -1
+
+        points = np.asarray(self.cloud.points)
+        n_points = len(points)
+        if n_points == 0:
+            return -1
+
+        img_array = None
+        try:
+            # Create ID colors: encode index into RGB (24 bits = 16M points max)
+            # index -> R,G,B where index = R + G*256 + B*256*256
+            indices = np.arange(n_points, dtype=np.uint32)
+            r = (indices & 0xFF) / 255.0
+            g = ((indices >> 8) & 0xFF) / 255.0
+            b = ((indices >> 16) & 0xFF) / 255.0
+            id_colors = np.stack([r, g, b], axis=1)
+
+            # Create ID point cloud
+            id_cloud = o3d.geometry.PointCloud()
+            id_cloud.points = self.cloud.points
+            id_cloud.colors = o3d.utility.Vector3dVector(id_colors)
+
+            # Create unlit material for ID rendering
+            id_material = o3d.visualization.rendering.MaterialRecord()
+            id_material.shader = "defaultUnlit"
+            id_material.point_size = self.point_size
+
+            # Temporarily replace geometry
+            self.scene.remove_geometry("cloud")
+            if self.normals_lineset is not None:
+                try:
+                    self.scene.remove_geometry("normals")
+                except:
+                    pass
+            self.scene.add_geometry("id_cloud", id_cloud, id_material)
+
+            # Disable post-processing for accurate ID lookup
+            view = self.renderer.scene.view
+            view.set_post_processing(False)
+            view.set_antialiasing(False)
+            view.set_sample_count(1)
+
+            # Use distinct background for ID map (white = 0xFFFFFF, won't match valid indices)
+            self.scene.set_background([1.0, 1.0, 1.0, 1.0])
+
+            # Ensure camera is up to date
+            self._update_camera()
+
+            # Render ID map
+            img = self.renderer.render_to_image()
+            img_array = np.asarray(img).copy()  # Copy before restoring scene
+
+        except Exception as e:
+            self.log.exception(f"Query point failed during ID render: {e}")
+
+        finally:
+            # ALWAYS restore original geometry and settings
+            try:
+                self.scene.remove_geometry("id_cloud")
+            except:
+                pass
+            try:
+                self.scene.add_geometry("cloud", self.cloud, self.material)
+            except:
+                pass
+            if self.normals_lineset is not None and self.show_normals:
+                try:
+                    self.scene.add_geometry("normals", self.normals_lineset, self.normals_material)
+                except:
+                    pass
+
+            # Restore rendering settings
+            self._rendering_dirty = True
+            self._apply_rendering_settings()
+
+        # Process the captured image
+        if img_array is None:
+            return -1
+
+        # Sample pixel at (x, y)
+        if 0 <= y < img_array.shape[0] and 0 <= x < img_array.shape[1]:
+            pixel = img_array[y, x]
+            # Decode RGB to index
+            r_val = int(round(pixel[0]))
+            g_val = int(round(pixel[1]))
+            b_val = int(round(pixel[2]))
+            point_idx = r_val + (g_val << 8) + (b_val << 16)
+
+            # Check if this is a valid point (background would be ~0 or high indices)
+            bg = self.background_color
+            bg_r, bg_g, bg_b = int(bg[0]*255), int(bg[1]*255), int(bg[2]*255)
+            if r_val == bg_r and g_val == bg_g and b_val == bg_b:
+                return -1  # Hit background
+
+            if point_idx < n_points:
+                self.log.info(f"Query ({x},{y}): pixel=({r_val},{g_val},{b_val}) -> index={point_idx}")
+                return point_idx
+            else:
+                self.log.info(f"Query ({x},{y}): invalid index {point_idx} >= {n_points}")
+                return -1
+        else:
+            self.log.warning(f"Query ({x},{y}) out of bounds for {img_array.shape}")
+            return -1
+
     def render(self, force=False):
         """Render and return image as numpy array.
 
@@ -432,6 +588,9 @@ class Open3DRenderClient:
 
         if self._normals_dirty:
             self._update_normals_lineset()
+
+        if self._rendering_dirty:
+            self._apply_rendering_settings()
 
         if self._camera_dirty:
             self._update_camera()
@@ -556,6 +715,18 @@ class Open3DRenderClient:
                 self._normals_dirty = True
             response['ok'] = True
 
+        elif cmd == 'SET_RENDERING':
+            self.msaa_samples = int(request.get('msaa', 1))
+            self.antialiasing = request.get('antialiasing', False)
+            self.aa_temporal = request.get('aa_temporal', False)
+            self.ambient_occlusion = request.get('ambient_occlusion', False)
+            self.ao_ssct = request.get('ao_ssct', False)
+            self.post_processing = request.get('post_processing', True)
+            self.shadowing = request.get('shadowing', False)
+            self.shadow_type = request.get('shadow_type', 'PCF')
+            self._rendering_dirty = True
+            response['ok'] = True
+
         elif cmd == 'RESIZE':
             new_width = request.get('width', self.width)
             new_height = request.get('height', self.height)
@@ -576,6 +747,16 @@ class Open3DRenderClient:
                 response['image_bytes'] = img.tobytes().hex()
             else:
                 self.log.error("RENDER failed - result is None")
+            return response
+
+        elif cmd == 'QUERY_POINT':
+            x = request.get('x', 0)
+            y = request.get('y', 0)
+            point_idx = self._query_point_at(x, y)
+            response['ok'] = True
+            response['point_index'] = point_idx
+            response['query_x'] = x
+            response['query_y'] = y
             return response
 
         elif cmd == 'QUIT':
