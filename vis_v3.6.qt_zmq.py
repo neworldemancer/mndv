@@ -371,7 +371,7 @@ class ViewportWidget(QLabel):
             self.camera_distance *= 0.9
         else:
             self.camera_distance *= 1.1
-        self.camera_distance = np.clip(self.camera_distance, 1.0, 100.0)
+        self.camera_distance = np.clip(self.camera_distance, 0.001, 300.0)
 
         self._camera_dirty = True
         self.request_render()
@@ -380,8 +380,8 @@ class ViewportWidget(QLabel):
         """Handle resize - debounce and notify client."""
         super().resizeEvent(event)
 
-        new_width = max(100, event.size().width())
-        new_height = max(100, event.size().height())
+        new_width = max(50, event.size().width())
+        new_height = max(50, event.size().height())
 
         if new_width != self.render_width or new_height != self.render_height:
             self._pending_width = new_width
@@ -414,7 +414,7 @@ class MainWindow(QMainWindow):
                  initial_width=506, initial_height=431):
         super().__init__()
         self.setWindowTitle("Open3D ZMQ Host (v3.6)")
-        self.setGeometry(100, 100, 1400, 900)
+        self.setGeometry(50, 50, 1400, 900)
 
         self.port = port
         self.num_clients = num_clients
@@ -592,6 +592,38 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(pc_group)
 
+        # Normals
+        normals_group = QGroupBox("Normals")
+        normals_layout = QVBoxLayout()
+        normals_group.setLayout(normals_layout)
+
+        self.show_normals_checkbox = QCheckBox("Show Normals")
+        self.show_normals_checkbox.setChecked(False)
+        self.show_normals_checkbox.stateChanged.connect(self._on_show_normals_changed)
+        normals_layout.addWidget(self.show_normals_checkbox)
+
+        normals_layout.addWidget(QLabel("Normal Size:"))
+        self.normal_size_slider = QSlider(Qt.Orientation.Horizontal)
+        self.normal_size_slider.setRange(1, 200)  # 0.01x to 2.0x (value/100)
+        self.normal_size_slider.setValue(10)  # 0.1x default
+        self.normal_size_slider.valueChanged.connect(self._on_normal_size_changed)
+        normals_layout.addWidget(self.normal_size_slider)
+
+        self.normal_size_label = QLabel("0.10x")
+        normals_layout.addWidget(self.normal_size_label)
+
+        normals_layout.addWidget(QLabel("Normal Color (gray):"))
+        self.normal_color_slider = QSlider(Qt.Orientation.Horizontal)
+        self.normal_color_slider.setRange(0, 100)  # 0.0 to 1.0
+        self.normal_color_slider.setValue(80)  # Light gray default
+        self.normal_color_slider.valueChanged.connect(self._on_normal_color_changed)
+        normals_layout.addWidget(self.normal_color_slider)
+
+        self.normal_color_label = QLabel("0.80")
+        normals_layout.addWidget(self.normal_color_label)
+
+        layout.addWidget(normals_group)
+
         # Camera
         camera_group = QGroupBox("Camera")
         camera_layout = QVBoxLayout()
@@ -746,6 +778,28 @@ class MainWindow(QMainWindow):
         self.zmq_thread.send_to_all({'cmd': 'SET_PROJECTION', 'perspective': is_perspective})
         self._render_all()
 
+    def _on_show_normals_changed(self, state):
+        """Handle show normals checkbox."""
+        show = (state == Qt.CheckState.Checked.value)
+        self.zmq_thread.send_to_all({'cmd': 'SET_SHOW_NORMALS', 'show': show})
+        self._render_all()
+
+    def _on_normal_size_changed(self, value):
+        """Handle normal size slider change."""
+        # Slider range 1-200 maps to 0.01x-2.0x
+        size = value / 100.0
+        self.normal_size_label.setText(f"{size:.2f}x")
+        self.zmq_thread.send_to_all({'cmd': 'SET_NORMAL_SIZE', 'size': size})
+        self._render_all()
+
+    def _on_normal_color_changed(self, value):
+        """Handle normal color slider change."""
+        # Slider range 0-100 maps to 0.0-1.0 grayscale
+        gray = value / 100.0
+        self.normal_color_label.setText(f"{gray:.2f}")
+        self.zmq_thread.send_to_all({'cmd': 'SET_NORMAL_COLOR', 'gray': gray})
+        self._render_all()
+
     def _on_auto_play_changed(self, state):
         """Handle auto-play toggle."""
         if state == Qt.CheckState.Checked.value:
@@ -810,7 +864,13 @@ class MainWindow(QMainWindow):
         self._render_all()
 
     def _generate_test_data(self):
-        """Generate test data and save to pickle file for clients to load."""
+        """Generate test data and save to pickle file for clients to load.
+
+        Frame format: list of (xyz, colors, normals) tuples
+        - xyz: Nx3 float64 positions
+        - colors: Nx3 float32 RGB (0-1 range)
+        - normals: Nx3 float64 normal vectors (unit length)
+        """
         import pickle
         import os
 
@@ -820,6 +880,18 @@ class MainWindow(QMainWindow):
         xyz = np.random.rand(n, 3) * 10 - 5
         s = np.random.rand(n, 1) * 0.5 + 0.1
         c = np.random.randint(0, 0xFFFFFF, size=(n, 1))
+
+        # Generate normals pointing radially outward from origin
+        # normals_base = xyz.copy()
+        # norms = np.linalg.norm(normals_base, axis=1, keepdims=True)
+        # norms[norms < 1e-6] = 1.0  # Avoid division by zero
+        # normals_base = normals_base / norms
+
+        # Generate arbitrary normals for testing
+        normals_base = xyz.copy() - xyz.copy()[::-1]  # Just a variation for testing
+        norms = np.linalg.norm(normals_base, axis=1, keepdims=True)
+        norms[norms < 1e-6] = 1.0  # Avoid division by zero
+        normals_base = normals_base / norms
 
         self.xyzsc_list = []
         n_r = 5
@@ -833,12 +905,19 @@ class MainWindow(QMainWindow):
 
         print(f"[HOST] Generated {len(self.xyzsc_list)} arrays with {n} points")
 
-        # Prepare frames as list of (xyz, colors) tuples
+        # Prepare frames as list of (xyz, colors, normals) tuples
         frames = []
         for arr in self.xyzsc_list:
             xyz_frame = arr[:, :3].astype(np.float64)
             colors = self._unpack_colors(arr[:, 4])
-            frames.append((xyz_frame, colors))
+            # Rotate normals along with points
+            phi_idx = len(frames)
+            phi = np.linspace(0, 2*np.pi*n_r, 60*n_r)[phi_idx] if phi_idx < 60*n_r else 0
+            rot = np.array([[np.cos(phi), -np.sin(phi), 0],
+                            [np.sin(phi),  np.cos(phi), 0],
+                            [0,            0,           1]])
+            normals_rot = (normals_base @ rot.T).astype(np.float64)
+            frames.append((xyz_frame, colors, normals_rot))
 
         # Write to temp pickle file (use relative path for cross-platform)
         script_dir = os.path.dirname(os.path.abspath(__file__))

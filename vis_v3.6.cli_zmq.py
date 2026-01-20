@@ -63,6 +63,13 @@ class Open3DRenderClient:
         self.point_size = 5.0
         self.is_perspective = True  # False for orthographic
 
+        # Normals visualization
+        self.show_normals = False
+        self.normal_size = 0.1  # Length of normal lines (multiplier)
+        self.normal_color = 0.8  # Grayscale 0.0-1.0
+        self.normals_lineset = None  # LineSet geometry for normals
+        self._normals_dirty = False  # True when normals need rebuild
+
         # ZMQ
         self.context = None
         self.socket = None
@@ -110,6 +117,8 @@ class Open3DRenderClient:
                 self.scene = None
                 self.cloud = None
                 self.material = None
+                self.normals_lineset = None
+                self.normals_material = None
                 self.renderers_old.append(self.renderer)
                 self.renderer = None
 
@@ -123,6 +132,11 @@ class Open3DRenderClient:
             self.material = o3d.visualization.rendering.MaterialRecord()
             self.material.shader = "defaultUnlit"
             self.material.point_size = self.point_size
+
+            # Material for normals LineSet
+            self.normals_material = o3d.visualization.rendering.MaterialRecord()
+            self.normals_material.shader = "unlitLine"
+            self.normals_material.line_width = 1.0
 
             self.log.info(f"Renderer initialized {self.width}x{self.height}")
             return True
@@ -213,6 +227,9 @@ class Open3DRenderClient:
 
             # Mark camera dirty so next render updates projection with new aspect ratio
             self._camera_dirty = True
+            # Mark normals dirty so they get rebuilt if enabled
+            if self.show_normals:
+                self._normals_dirty = True
             return True
 
         except Exception as e:
@@ -220,8 +237,14 @@ class Open3DRenderClient:
             self.width, self.height = old_width, old_height
             return False
 
-    def set_points(self, xyz, colors=None):
-        """Set point cloud data."""
+    def set_points(self, xyz, colors=None, normals=None):
+        """Set point cloud data.
+
+        Args:
+            xyz: Nx3 array of point positions
+            colors: Nx3 array of RGB colors (0-1 range), optional
+            normals: Nx3 array of normal vectors, optional
+        """
         if self.scene is None:
             return False
 
@@ -238,6 +261,9 @@ class Open3DRenderClient:
                 self.cloud.colors = o3d.utility.Vector3dVector(
                     np.ones((len(xyz), 3)) * 0.8
                 )
+
+            if normals is not None:
+                self.cloud.normals = o3d.utility.Vector3dVector(normals)
 
             self.scene.add_geometry("cloud", self.cloud, self.material)
 
@@ -295,6 +321,64 @@ class Open3DRenderClient:
         self._camera_dirty = True  # Will update on next render
         return True
 
+    def _update_normals_lineset(self):
+        """Create/update LineSet for normal vectors visualization.
+
+        Normals must be provided in frame data - they are NOT auto-estimated.
+        """
+        if self.scene is None:
+            return
+
+        # Remove existing normals geometry if present
+        if self.normals_lineset is not None:
+            try:
+                self.scene.remove_geometry("normals")
+            except:
+                pass
+            self.normals_lineset = None
+
+        if not self.show_normals or self.cloud is None:
+            self._normals_dirty = False
+            return
+
+        # Normals must be provided in frame data
+        if not self.cloud.has_normals():
+            self._normals_dirty = False
+            return
+
+        try:
+            points = np.asarray(self.cloud.points)
+            normals = np.asarray(self.cloud.normals)
+
+            if len(points) == 0 or len(normals) == 0:
+                self._normals_dirty = False
+                return
+
+            # Create line endpoints: from point to point + normal * size
+            n_points = len(points)
+            endpoints = points + normals * self.normal_size
+
+            # Build LineSet
+            all_points = np.vstack([points, endpoints])
+            lines = np.array([[i, i + n_points] for i in range(n_points)])
+
+            self.normals_lineset = o3d.geometry.LineSet()
+            self.normals_lineset.points = o3d.utility.Vector3dVector(all_points)
+            self.normals_lineset.lines = o3d.utility.Vector2iVector(lines)
+
+            # Set color (uniform grayscale)
+            gray = self.normal_color
+            colors = np.full((len(lines), 3), gray)
+            self.normals_lineset.colors = o3d.utility.Vector3dVector(colors)
+
+            # Add to scene
+            self.scene.add_geometry("normals", self.normals_lineset, self.normals_material)
+            self._normals_dirty = False
+
+        except Exception as e:
+            self.log.exception(f"Failed to create normals LineSet: {e}")
+            self._normals_dirty = False
+
     def render(self, force=False):
         """Render and return image as numpy array.
 
@@ -331,13 +415,23 @@ class Open3DRenderClient:
                 img, cached_ms = self._cached_render
                 return img, 0.0, True  # Return cached
 
-        # Apply deferred camera update
+        # Apply deferred updates
         t0 = time.perf_counter()
 
         if self._frame_dirty and self.frames:
-            xyz, colors = self.frames[self.current_frame_idx]
-            self.set_points(xyz, colors)
+            frame = self.frames[self.current_frame_idx]
+            # Support both (xyz, colors) and (xyz, colors, normals) formats
+            if len(frame) == 2:
+                xyz, colors = frame
+                normals = None
+            else:
+                xyz, colors, normals = frame
+            self.set_points(xyz, colors, normals)
             self._frame_dirty = False
+            self._normals_dirty = True  # Need to rebuild normals for new frame
+
+        if self._normals_dirty:
+            self._update_normals_lineset()
 
         if self._camera_dirty:
             self._update_camera()
@@ -384,6 +478,7 @@ class Open3DRenderClient:
 
         elif cmd == 'LOAD_FRAMES_FILE':
             # Load frames from pickle file (fast transfer via shared filesystem)
+            # Frame format: list of (xyz, colors) or (xyz, colors, normals) tuples
             import pickle
             import os
             relative_path = request.get('path', '')
@@ -395,8 +490,14 @@ class Open3DRenderClient:
                     self.frames = pickle.load(f)
                 self.current_frame_idx = 0
                 if self.frames:
-                    xyz, colors = self.frames[0]
-                    self.set_points(xyz, colors)
+                    frame = self.frames[0]
+                    # Support both (xyz, colors) and (xyz, colors, normals) formats
+                    if len(frame) == 2:
+                        xyz, colors = frame
+                        normals = None
+                    else:
+                        xyz, colors, normals = frame
+                    self.set_points(xyz, colors, normals)
                 self.log.info(f"Loaded {len(self.frames)} frames from file")
                 response['ok'] = True
                 response['frame_count'] = len(self.frames)
@@ -437,6 +538,23 @@ class Open3DRenderClient:
 
         elif cmd == 'SET_PROJECTION':
             response['ok'] = self.set_projection(request.get('perspective', True))
+
+        elif cmd == 'SET_SHOW_NORMALS':
+            self.show_normals = request.get('show', False)
+            self._normals_dirty = True
+            response['ok'] = True
+
+        elif cmd == 'SET_NORMAL_SIZE':
+            self.normal_size = float(request.get('size', 0.1))
+            if self.show_normals:
+                self._normals_dirty = True
+            response['ok'] = True
+
+        elif cmd == 'SET_NORMAL_COLOR':
+            self.normal_color = float(request.get('gray', 0.8))
+            if self.show_normals:
+                self._normals_dirty = True
+            response['ok'] = True
 
         elif cmd == 'RESIZE':
             new_width = request.get('width', self.width)

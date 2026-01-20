@@ -6,9 +6,9 @@ Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with 
 
 | Version | Status | Description |
 |---------|--------|-------------|
-| v3.4 | **Working reference** | Single window, single Open3D instance |
+| v3.4 | Working reference | Single window, single Open3D instance |
 | v3.5 | Dead branch | Multiport investigation (abandoned) |
-| v3.6 | **Active** | Multi-viewport via ZMQ + WSL remote rendering |
+| v3.6 | **Feature complete** | Multi-viewport via ZMQ + WSL remote rendering |
 
 ## Data Format
 
@@ -18,6 +18,10 @@ Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with 
 - `c` - color (packed RGB integer: `0xRRGGBB`)
 
 Provide data as a list of arrays for animation/time-series visualization.
+
+**Frame pickle format** (v3.6): List of tuples, either:
+- `(xyz, colors)` - Basic format (Nx3 positions, Nx3 RGB colors 0-1)
+- `(xyz, colors, normals)` - With normals (Nx3 unit normal vectors)
 
 ## v3.4 - Single Window Reference
 
@@ -30,9 +34,20 @@ Working single-window visualizer with all core features:
 python vis_v3.4.py
 ```
 
-## v3.6 - Multi-Viewport with ZMQ
+## v3.6 - Multi-Viewport with ZMQ (Feature Complete)
 
 Remote rendering architecture: Qt host on Windows, Open3D clients in WSL.
+
+### Features
+
+- 2x2 viewport grid with independent camera controls
+- Camera: rotate (left-drag), pan (right-drag), zoom (wheel)
+- Perspective/orthographic projection toggle
+- Normal vector visualization (LineSet) with size/color controls
+- Animation: auto-play with adjustable FPS
+- Point size control with offscreen rendering scale
+- Background color adjustment
+- Render-in-flight gating prevents queue overflow
 
 ### Architecture
 
@@ -59,7 +74,7 @@ Windows (Qt Host)                    WSL (Render Clients)
 
 ```bash
 # Windows - starts Qt host and auto-spawns WSL clients
-python vis_v3.6.test_qt_zmq.py
+python vis_v3.6.qt_zmq.py
 ```
 
 ### ZMQ Commands
@@ -68,9 +83,13 @@ python vis_v3.6.test_qt_zmq.py
 |---------|-------------|
 | `LOAD_FRAMES_FILE` | Load frames from pickle (relative path) |
 | `SET_FRAME_INDEX` | Select frame to display |
-| `SET_CAMERA` | Set distance/azimuth/elevation |
+| `SET_CAMERA` | Set distance/azimuth/elevation/center |
+| `SET_PROJECTION` | Toggle perspective/orthographic |
 | `SET_BACKGROUND` | Set background RGB |
 | `SET_POINT_SIZE` | Set point size |
+| `SET_SHOW_NORMALS` | Toggle normal vector display |
+| `SET_NORMAL_SIZE` | Set normal line length |
+| `SET_NORMAL_COLOR` | Set normal line color (grayscale) |
 | `RESIZE` | Resize render buffer |
 | `RENDER` | Request rendered image |
 | `QUIT` | Shutdown client |
@@ -78,7 +97,7 @@ python vis_v3.6.test_qt_zmq.py
 ### Known Issues
 
 - **Renderer deletion crashes Open3D** - Old renderers stashed instead of deleted (small memory leak)
-- **Render throttling** - Max 50ms between renders during mouse interaction
+- **Render-in-flight gating** - Max one RENDER per viewport in flight to prevent queue overflow
 
 ## Installation
 
@@ -101,23 +120,24 @@ Tested: Python 3.12+, NumPy 2.4, Open3D 0.19, PyQt6 6.x, pyzmq 26.x
 ```
 vis_v3.4.py              # Single-window reference (working)
 vis_v3.5.*.py            # Multiport investigation (dead branch)
-vis_v3.6.test_qt_zmq.py  # Qt host + ZMQ server
-vis_v3.6.test_cli_zmq.py # WSL render client
-run_wsl_vis_clients_v3.6.test.sh    # WSL client launcher script
+vis_v3.6.qt_zmq.py       # Qt host + ZMQ server (release)
+vis_v3.6.cli_zmq.py      # WSL render client (release)
+vis_v3.6.test_*.py       # Test/development versions
+vis_v3.6.zmqdbg_*.py     # Debug versions
+run_wsl_vis_clients_v3.6.sh    # WSL client launcher script
 temp/frames.pkl          # Shared frame data (runtime)
 log_cl_*.log             # Client debug logs
+todo_3.6_release.md      # Development progress tracking
+CLAUDE.md                # Detailed project documentation
 ```
 
-## ToDo next steps:
-Awesome!
+## Project Status (Jan 2026)
 
-Now we pretify towards release v3.6. 
-1. copy vis3.6.test* into non-test version, including the shell script. 
-2. list features that are present in 3.4 but not in this 3.6.qt/cli_zmq
-(copied from 3.6.test*). I know that some features are missing but i can miss some myself: 
-propoer point size range, vectors ("normals"), vector color/size selector, perspective, autoplay &
-framerate setting, etc. key fucntionality should be same as in 3.4 but applied to the new multi-ports
-setting working via zmq with off-screen rendering. the list should be designed as todo_3.6_release.md, 
-so that finished and tested items can be checkboxed out once completed and progress/difficulties can be tracked. 
-order the items in the optimal implementation&testing order.
-3. proceed to implementing one by one for step by step testing.
+v3.6 is feature complete with all planned functionality implemented:
+- Multi-viewport rendering via ZMQ client-server architecture
+- Full camera controls (rotate, pan, zoom, projection modes)
+- Normal vector visualization with user-provided normals
+- Animation playback with adjustable speed
+- Queue optimization to prevent render backpressure
+
+See `CLAUDE.md` for detailed architecture documentation and `todo_3.6_release.md` for development history.

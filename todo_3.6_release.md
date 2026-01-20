@@ -24,18 +24,23 @@
 - [x] Fix aspect ratio on resize - Client (_camera_dirty after resize) 
 
 ## Normal Vectors (Host + Client)
-- [ ] Add normals checkbox - Host
-- [ ] Add normal size slider (0.001x-2.0x) - Host
-- [ ] Add normal color slider (grayscale) - Host
-- [ ] Add LineSet support - Client
-- [ ] Add SET_SHOW_NORMALS ZMQ command - Client
-- [ ] Add SET_NORMAL_SIZE ZMQ command - Client
-- [ ] Add SET_NORMAL_COLOR ZMQ command - Client
+- [x] Add normals checkbox - Host
+- [x] Add normal size slider (0.001x-2.0x) - Host
+- [x] Add normal color slider (grayscale) - Host
+- [x] Add LineSet support - Client
+- [x] Add SET_SHOW_NORMALS ZMQ command - Client
+- [x] Add SET_NORMAL_SIZE ZMQ command - Client
+- [x] Add SET_NORMAL_COLOR ZMQ command - Client
 
-## Testing & Polish
+## Testing & Polish - will be 3.6.1  patch
 - [ ] Full integration test all features
-- [ ] Update CLAUDE.md documentation
+- [x] Update CLAUDE.md documentation
+- [x] Update readme.md with project status
 - [ ] Clean up test files or mark as deprecated
+- [ ] Add point-idx-query on click (I guess - render id map, then fetch pixel color. ensure no antialiasing/scaling is applied., proper nearest calc in query - just ideas here, feel free to improve)
+- [ ] Add antialiasing options selection.
+- [ ] Clarify in readme: is it possible to set size with current rendering? is it possible to set transparency per point in point cloud/vectors? Or i would need to make custom shaders for that?
+- [ ] input dimension of "heads" in gen data field - generate as many different seqs, save in saparate frames_{h_idx:03d}, then make as many frames as needed arranged closest to square, but with divisors if possible with ratio 0.8..1.2 of nuymber of els. create as many clients then, and windows with renderer.
 
 ---
 
@@ -59,3 +64,18 @@
 - queue throttling implemented for RENDER, SET_FRAME_INDEX commands
 - on client rendering side - apllies state only before actual render
 - prevents flooding the client with too many requests (when queue reaches ~200 commands client hangs)
+
+### 2026-01-20: Normal Vectors Implementation
+- Host: Added normals UI controls (checkbox, size slider 0.01x-2.0x, color slider grayscale)
+- Host: Added handlers `_on_show_normals_changed`, `_on_normal_size_changed`, `_on_normal_color_changed`
+- Host: Test data generator now includes radial normals with rotation
+- Client: Added `_update_normals_lineset()` method with Open3D LineSet geometry
+- Client: Normals are provided in frame data (NOT auto-estimated)
+- Client: Frame format extended to (xyz, colors, normals) tuples - backward compatible with (xyz, colors)
+- Client: Added command handlers SET_SHOW_NORMALS, SET_NORMAL_SIZE, SET_NORMAL_COLOR
+- Client: Normals rebuild on frame change and resize when enabled
+
+### 2026-01-20: Documentation Update
+- Updated CLAUDE.md with project evolution, architecture decisions, and current status
+- Updated readme.md with v3.6 feature complete status and full command reference
+- Frame pickle format documented: (xyz, colors) or (xyz, colors, normals)
