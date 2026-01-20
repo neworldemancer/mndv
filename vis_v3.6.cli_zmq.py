@@ -502,6 +502,8 @@ class Open3DRenderClient:
                 except:
                     pass
 
+            self.scene.set_background(self.background_color)
+
             # Restore rendering settings
             self._rendering_dirty = True
             self._apply_rendering_settings()
