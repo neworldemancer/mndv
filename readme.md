@@ -107,3 +107,17 @@ run_wsl_vis_clients_v3.6.test.sh    # WSL client launcher script
 temp/frames.pkl          # Shared frame data (runtime)
 log_cl_*.log             # Client debug logs
 ```
+
+## ToDo next steps:
+Awesome!
+
+Now we pretify towards release v3.6. 
+1. copy vis3.6.test* into non-test version, including the shell script. 
+2. list features that are present in 3.4 but not in this 3.6.qt/cli_zmq
+(copied from 3.6.test*). I know that some features are missing but i can miss some myself: 
+propoer point size range, vectors ("normals"), vector color/size selector, perspective, autoplay &
+framerate setting, etc. key fucntionality should be same as in 3.4 but applied to the new multi-ports
+setting working via zmq with off-screen rendering. the list should be designed as todo_3.6_release.md, 
+so that finished and tested items can be checkboxed out once completed and progress/difficulties can be tracked. 
+order the items in the optimal implementation&testing order.
+3. proceed to implementing one by one for step by step testing.
