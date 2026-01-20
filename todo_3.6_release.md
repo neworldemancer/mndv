@@ -32,10 +32,15 @@
 - [x] Add SET_NORMAL_SIZE ZMQ command - Client
 - [x] Add SET_NORMAL_COLOR ZMQ command - Client
 
-## Testing & Polish - will be 3.6.1  patch
-- [ ] Full integration test all features
+## Testing & Polish - 1 - release 3.6 
+- [x] Full integration test all features
 - [x] Update CLAUDE.md documentation
 - [x] Update readme.md with project status
+
+## Testing & Polish - 2 - will be 3.6.1  patch
+- [ ] Full integration test all features
+- [ ] Update CLAUDE.md documentation
+- [ ] Update readme.md with project status
 - [ ] Clean up test files or mark as deprecated
 - [ ] Add point-idx-query on click (I guess - render id map, then fetch pixel color. ensure no antialiasing/scaling is applied., proper nearest calc in query - just ideas here, feel free to improve)
 - [ ] Add antialiasing options selection.

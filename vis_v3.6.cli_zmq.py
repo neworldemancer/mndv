@@ -136,7 +136,7 @@ class Open3DRenderClient:
             # Material for normals LineSet
             self.normals_material = o3d.visualization.rendering.MaterialRecord()
             self.normals_material.shader = "unlitLine"
-            self.normals_material.line_width = 1.0
+            self.normals_material.line_width = 0.5
 
             self.log.info(f"Renderer initialized {self.width}x{self.height}")
             return True
