@@ -666,10 +666,10 @@ class MainWindow(QMainWindow):
             x, y = response.get('query_x', 0), response.get('query_y', 0)
             if idx >= 0:
                 print(f"[HOST] Client {client_id}: Point at ({x},{y}) = index {idx}")
-                self.status_label.setText(f"Point: {idx}")
+                self.point_label.setText(f"Point: {idx} (client {client_id})")
             else:
                 print(f"[HOST] Client {client_id}: No point at ({x},{y})")
-                self.status_label.setText("Point: (none)")
+                self.point_label.setText(f"Point: -- (client {client_id})")
         elif 'error' in response:
             print(f"[HOST] Client {client_id} error: {response['error']}")
 
@@ -695,6 +695,9 @@ class MainWindow(QMainWindow):
 
         self.timing_label = QLabel("Render: -- ms")
         status_layout.addWidget(self.timing_label)
+
+        self.point_label = QLabel("Point: --")
+        status_layout.addWidget(self.point_label)
 
         layout.addWidget(status_group)
 
