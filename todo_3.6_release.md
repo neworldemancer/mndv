@@ -41,11 +41,12 @@
 - [x] Add antialiasing/rendering options selection (MSAA, AA, AO, PostProc, Shadows)
 - [x] Add point-idx-query on click (render ID map, middle-click to query)
 - [ ] Clarify in readme: size/transparency capabilities with current rendering
-- [ ] Multi-head data generation with dynamic grid layout
+- [x] Multi-head data generation with dynamic grid layout
 - [ ] Full integration test all features
 - [ ] Update CLAUDE.md documentation
 - [ ] Update readme.md with project status
 - [ ] Clean up test files or mark as deprecated
+- [x] get tgt ip for wsl from host ipconfig query, ip for "Ethernet adapter (.*) WSL (.*)" 
 
 ---
 
@@ -104,3 +105,15 @@
 - Client: ID encoding: RGB where index = R + G*256 + B*65536 (24-bit = 16M points)
 - Client: Temporarily disables AA/MSAA/post-processing for accurate pixel lookup
 - Client: QUERY_POINT command returns point_index (-1 if background)
+
+### 2026-01-21: WSL IP Auto-Detection & Multi-Head (v3.6.1)
+- Host: Added `get_wsl_host_ip()` function to parse ipconfig for WSL adapter IP
+- Host: Detects IP on startup, passes to shell script as 4th parameter
+- Shell: Updated `run_wsl_vis_clients_v3.6.sh` to accept and pass `--host` parameter
+- Client: Already had `--host` argument support (no changes needed)
+- Host: Dynamic grid layout - calculates rows/cols from `ceil(sqrt(num_clients))`
+- Host: Multi-head test data generation:
+  - Generates separate `temp/frames_h{i}.pkl` per head
+  - Each head gets distinct hue-shifted color palette
+  - Each head has rotated point distribution for visual distinction
+  - Sends head-specific LOAD_FRAMES_FILE to each client

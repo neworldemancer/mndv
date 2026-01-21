@@ -2,23 +2,57 @@
 Qt ZMQ Host for Open3D Render Clients.
 
 Acts as ZMQ ROUTER server on port 5555.
-Spawns WSL client processes and manages 2x2 viewport grid.
+Spawns WSL client processes and manages dynamic viewport grid.
 
-v3.6.qt_zmq - Host mode (spawns and manages clients)
+v3.6.1.qt_zmq - Host mode (spawns and manages clients)
+- Dynamic grid layout based on number of heads
+- Auto-detect WSL host IP from ipconfig
+- Multi-head data generation with distinct colors per head
 """
 
 import sys
 import time
 import subprocess
+import re
+import math
 import numpy as np
 import zmq
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QHBoxLayout, QGridLayout, QLabel, QPushButton,
-                             QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget)
+                             QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget,
+                             QSpinBox)
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage
 
 import random
+
+
+def get_wsl_host_ip():
+    """Parse ipconfig to find WSL adapter IPv4 address."""
+    result = subprocess.run(['ipconfig'], capture_output=True, text=True)
+
+    lines = result.stdout.split('\n')
+    in_wsl_section = False
+
+    for line in lines:
+        # Look for WSL adapter section
+        if 'WSL' in line and 'adapter' in line.lower():
+            in_wsl_section = True
+            continue
+
+        # Empty line ends section
+        if in_wsl_section and line.strip() == '':
+            pass
+
+        # Look for IPv4 in WSL section
+        if in_wsl_section and 'IPv4 Address' in line:
+            # Extract IP: "   IPv4 Address. . . . . . . . . . . : 172.19.208.1"
+            match = re.search(r':\s*(\d+\.\d+\.\d+\.\d+)', line)
+            if match:
+                return match.group(1)
+
+    raise RuntimeError("Could not find WSL adapter IP in ipconfig output")
+
 
 # Config
 DEFAULT_PORT = 5555
@@ -433,16 +467,19 @@ class MainWindow(QMainWindow):
     def __init__(self, port=DEFAULT_PORT, num_clients=NUM_CLIENTS,
                  initial_width=506, initial_height=431):
         super().__init__()
-        self.setWindowTitle("Open3D ZMQ Host (v3.6)")
+        self.setWindowTitle("Open3D ZMQ Host (v3.6.1)")
         self.setGeometry(50, 50, 1400, 900)
 
         self.port = port
-        self.num_clients = num_clients
+        self.num_clients = 0  # No clients initially - spawned on Generate
+        self.default_num_clients = num_clients  # Default for spinbox
         self.initial_width = initial_width
         self.initial_height = initial_height
 
         # WSL processes
         self.wsl_processes = []
+        self.wsl_host_ip = get_wsl_host_ip()
+        print(f"[HOST] Detected WSL host IP: {self.wsl_host_ip}")
 
         # Data
         self.xyzsc_list = []
@@ -472,34 +509,21 @@ class MainWindow(QMainWindow):
         main_layout = QHBoxLayout()
         central.setLayout(main_layout)
 
-        # Viewport grid
-        grid_widget = QWidget()
-        grid_layout = QGridLayout()
-        grid_layout.setSpacing(2)
-        grid_widget.setLayout(grid_layout)
-
+        # Viewport grid (empty initially - populated on Generate)
+        self.grid_widget = QWidget()
+        self.grid_layout = QGridLayout()
+        self.grid_layout.setSpacing(2)
+        self.grid_widget.setLayout(self.grid_layout)
         self.viewports = []
-        for i in range(num_clients):
-            vp = ViewportWidget(i)
-            vp.send_command = self._send_command
-            self.viewports.append(vp)
-            row, col = i // 2, i % 2
-            grid_layout.addWidget(vp, row, col)
-
-        grid_layout.setRowStretch(0, 1)
-        grid_layout.setRowStretch(1, 1)
-        grid_layout.setColumnStretch(0, 1)
-        grid_layout.setColumnStretch(1, 1)
 
         control_panel = self._create_control_panel()
 
-        main_layout.addWidget(grid_widget, 3)
+        main_layout.addWidget(self.grid_widget, 3)
         main_layout.addWidget(control_panel, 1)
 
-        # Start ZMQ and spawn clients
+        # Start ZMQ server only (no clients yet)
         self.zmq_thread.start()
-        time.sleep(1.0)
-        self._spawn_wsl_clients()
+        print("[HOST] Ready - click Generate to spawn clients")
 
     def _spawn_wsl_clients(self):
         """Spawn WSL client processes."""
@@ -511,6 +535,7 @@ class MainWindow(QMainWindow):
                 "bash",
                 f"{WSL_SCRIPT_PATH}/run_wsl_vis_clients_v3.6.sh",
                 str(i), str(self.initial_width), str(self.initial_height),
+                self.wsl_host_ip,
             ]
 
             print(f"[HOST] Starting client {i}: {' '.join(cmd)}")
@@ -530,6 +555,88 @@ class MainWindow(QMainWindow):
 
 
         print(f"[HOST] Spawned {len(self.wsl_processes)} processes")
+
+    def _rebuild_clients(self, num_heads):
+        """Rebuild clients and viewports for new head count."""
+        if num_heads == self.num_clients:
+            return  # No change needed
+
+        print(f"[HOST] Rebuilding: {self.num_clients} -> {num_heads} heads")
+
+        # Kill excess clients if shrinking
+        while len(self.wsl_processes) > num_heads:
+            proc = self.wsl_processes.pop()
+            print(f"[HOST] Killing excess client {len(self.wsl_processes)}")
+            # Send QUIT command before terminating
+            self.zmq_thread.send_command(len(self.wsl_processes), {'cmd': 'QUIT'})
+            time.sleep(0.2)
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception as e:
+                print(f"[HOST] Error terminating client: {e}")
+
+        # Clear ZMQ client registrations for removed clients
+        # (They'll re-register when spawned)
+
+        # Clear viewport grid
+        for vp in self.viewports:
+            self.grid_layout.removeWidget(vp)
+            vp.deleteLater()
+        self.viewports.clear()
+
+        # Clear grid stretches
+        for i in range(self.grid_layout.rowCount()):
+            self.grid_layout.setRowStretch(i, 0)
+        for i in range(self.grid_layout.columnCount()):
+            self.grid_layout.setColumnStretch(i, 0)
+
+        # Calculate new grid dimensions
+        grid_cols = math.ceil(math.sqrt(num_heads))
+        grid_rows = math.ceil(num_heads / grid_cols)
+        print(f"[HOST] Creating {grid_rows}x{grid_cols} viewport grid for {num_heads} heads")
+
+        # Create new viewports
+        for i in range(num_heads):
+            vp = ViewportWidget(i)
+            vp.send_command = self._send_command
+            self.viewports.append(vp)
+            row, col = i // grid_cols, i % grid_cols
+            self.grid_layout.addWidget(vp, row, col)
+
+        # Set equal stretch for all rows and columns
+        for r in range(grid_rows):
+            self.grid_layout.setRowStretch(r, 1)
+        for c in range(grid_cols):
+            self.grid_layout.setColumnStretch(c, 1)
+
+        # Spawn additional clients if growing
+        old_count = len(self.wsl_processes)
+        self.num_clients = num_heads
+
+        for i in range(old_count, num_heads):
+            cmd = [
+                "wsl",
+                "bash",
+                f"{WSL_SCRIPT_PATH}/run_wsl_vis_clients_v3.6.sh",
+                str(i), str(self.initial_width), str(self.initial_height),
+                self.wsl_host_ip,
+            ]
+            print(f"[HOST] Starting client {i}: {' '.join(cmd)}")
+
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
+            )
+            self.wsl_processes.append(proc)
+            time.sleep(0.5)  # Stagger startups
+            if proc.poll() is not None:
+                output, _ = proc.communicate(timeout=30)
+                print(f"[HOST] Client {i} failed to start. Output:\n{output.decode()}")
+
+        print(f"[HOST] Now have {len(self.wsl_processes)} clients, {len(self.viewports)} viewports")
 
     def _send_command(self, client_id, cmd):
         """Send command to specific client."""
@@ -688,9 +795,17 @@ class MainWindow(QMainWindow):
         actions_layout = QVBoxLayout()
         actions_group.setLayout(actions_layout)
 
-        gen_btn = QPushButton("Generate Test Data")
+        # Generate data with heads spinbox
+        gen_layout = QHBoxLayout()
+        gen_layout.addWidget(QLabel("Heads:"))
+        self.heads_spinbox = QSpinBox()
+        self.heads_spinbox.setRange(1, 16)
+        self.heads_spinbox.setValue(self.default_num_clients)
+        gen_layout.addWidget(self.heads_spinbox)
+        gen_btn = QPushButton("Generate")
         gen_btn.clicked.connect(self._generate_test_data)
-        actions_layout.addWidget(gen_btn)
+        gen_layout.addWidget(gen_btn)
+        actions_layout.addLayout(gen_layout)
 
         render_btn = QPushButton("Render All")
         render_btn.clicked.connect(self._render_all)
@@ -1009,8 +1124,9 @@ class MainWindow(QMainWindow):
         self._render_all()
 
     def _generate_test_data(self):
-        """Generate test data and save to pickle file for clients to load.
+        """Generate test data and save to pickle files for clients to load.
 
+        Multi-head mode: generates separate data per head (client).
         Frame format: list of (xyz, colors, normals) tuples
         - xyz: Nx3 float64 positions
         - colors: Nx3 float32 RGB (0-1 range)
@@ -1019,68 +1135,115 @@ class MainWindow(QMainWindow):
         import pickle
         import os
 
-        print("[HOST] Generating test data...")
+        # Get number of heads from spinbox
+        num_heads = self.heads_spinbox.value()
 
-        n = N_POINTS
-        xyz = np.random.rand(n, 3) * 10 - 5
-        s = np.random.rand(n, 1) * 0.5 + 0.1
-        c = np.random.randint(0, 0xFFFFFF, size=(n, 1))
+        # Rebuild clients/viewports if count changed
+        self._rebuild_clients(num_heads)
 
-        # Generate normals pointing radially outward from origin
-        # normals_base = xyz.copy()
-        # norms = np.linalg.norm(normals_base, axis=1, keepdims=True)
-        # norms[norms < 1e-6] = 1.0  # Avoid division by zero
-        # normals_base = normals_base / norms
+        # Wait for new clients to connect (can take up to 3 minutes for WSL startup)
+        if len(self.zmq_thread.clients) < num_heads:
+            print(f"[HOST] Waiting for {num_heads} clients to connect (this may take a few minutes)...")
+            for i in range(1800):  # Wait up to 3 minutes
+                QApplication.processEvents()
+                time.sleep(0.1)
+                if len(self.zmq_thread.clients) >= num_heads:
+                    break
+                if i % 100 == 99:  # Log every 10 seconds
+                    print(f"[HOST] Still waiting... {len(self.zmq_thread.clients)}/{num_heads} clients connected")
+            print(f"[HOST] {len(self.zmq_thread.clients)} clients connected")
 
-        # Generate arbitrary normals for testing
-        normals_base = xyz.copy() - xyz.copy()[::-1]  # Just a variation for testing
-        norms = np.linalg.norm(normals_base, axis=1, keepdims=True)
-        norms[norms < 1e-6] = 1.0  # Avoid division by zero
-        normals_base = normals_base / norms
+        print(f"[HOST] Generating test data for {num_heads} heads...")
 
-        self.xyzsc_list = []
-        n_r = 5
-        for phi in np.linspace(0, 2*np.pi*n_r, 60*n_r):
-            rot = np.array([[np.cos(phi), -np.sin(phi), 0],
-                            [np.sin(phi),  np.cos(phi), 0],
-                            [0,            0,           1]])
-            xyz_rot = xyz @ rot.T
-            arr = np.hstack((xyz_rot, s, c))
-            self.xyzsc_list.append(arr)
-
-        print(f"[HOST] Generated {len(self.xyzsc_list)} arrays with {n} points")
-
-        # Prepare frames as list of (xyz, colors, normals) tuples
-        frames = []
-        for arr in self.xyzsc_list:
-            xyz_frame = arr[:, :3].astype(np.float64)
-            colors = self._unpack_colors(arr[:, 4])
-            # Rotate normals along with points
-            phi_idx = len(frames)
-            phi = np.linspace(0, 2*np.pi*n_r, 60*n_r)[phi_idx] if phi_idx < 60*n_r else 0
-            rot = np.array([[np.cos(phi), -np.sin(phi), 0],
-                            [np.sin(phi),  np.cos(phi), 0],
-                            [0,            0,           1]])
-            normals_rot = (normals_base @ rot.T).astype(np.float64)
-            frames.append((xyz_frame, colors, normals_rot))
-
-        # Write to temp pickle file (use relative path for cross-platform)
         script_dir = os.path.dirname(os.path.abspath(__file__))
         temp_dir = os.path.join(script_dir, 'temp')
         os.makedirs(temp_dir, exist_ok=True)
-        pickle_path = os.path.join(temp_dir, 'frames.pkl')
-        relative_path = 'temp/frames.pkl'
 
-        print(f"[HOST] Writing {len(frames)} frames to {pickle_path}...")
-        with open(pickle_path, 'wb') as f:
-            pickle.dump(frames, f)
-        print(f"[HOST] Pickle file written")
+        n = N_POINTS
+        n_r = 5
+        num_frames = 60 * n_r
 
-        print(f"[HOST] Asking clients to load: {relative_path}")
-        self.zmq_thread.send_to_all({'cmd': 'LOAD_FRAMES_FILE', 'path': relative_path})
+        # Generate shared base data (same for all heads)
+        np.random.seed(42)
+        xyz_base = np.random.rand(n, 3) * 10 - 5
+        colors_base = np.random.rand(n, 3).astype(np.float32)  # Same colors for all heads
 
-        self.array_slider.setRange(0, len(self.xyzsc_list) - 1)
+        for head_idx in range(num_heads):
+            print(f"[HOST] Generating head {head_idx}...")
+
+            # Apply head-specific transformation (rotate in 3D space)
+            head_angle = head_idx * (2 * np.pi / num_heads)
+            rot_head = np.array([
+                [np.cos(head_angle), 0, np.sin(head_angle)],
+                [0, 1, 0],
+                [-np.sin(head_angle), 0, np.cos(head_angle)]
+            ])
+            xyz = xyz_base @ rot_head.T
+
+            # Generate normals
+            normals_base = xyz.copy() - xyz.copy()[::-1]
+            norms = np.linalg.norm(normals_base, axis=1, keepdims=True)
+            norms[norms < 1e-6] = 1.0
+            normals_base = normals_base / norms
+
+            # Generate frames with rotation animation
+            frames = []
+            for phi in np.linspace(0, 2*np.pi*n_r, num_frames):
+                rot = np.array([[np.cos(phi), -np.sin(phi), 0],
+                                [np.sin(phi),  np.cos(phi), 0],
+                                [0,            0,           1]])
+                xyz_rot = (xyz @ rot.T).astype(np.float64)
+                normals_rot = (normals_base @ rot.T).astype(np.float64)
+                frames.append((xyz_rot, colors_base.copy(), normals_rot))
+
+            # Write to head-specific pickle file
+            pickle_path = os.path.join(temp_dir, f'frames_h{head_idx}.pkl')
+            relative_path = f'temp/frames_h{head_idx}.pkl'
+
+            print(f"[HOST] Writing {len(frames)} frames to {pickle_path}...")
+            with open(pickle_path, 'wb') as f:
+                pickle.dump(frames, f)
+
+            # Tell this specific client to load its data
+            print(f"[HOST] Asking client {head_idx} to load: {relative_path}")
+            self.zmq_thread.send_command(head_idx, {'cmd': 'LOAD_FRAMES_FILE', 'path': relative_path})
+
+        # Store frame count for UI
+        self.xyzsc_list = list(range(num_frames))  # Placeholder for frame indexing
+        self.array_slider.setRange(0, num_frames - 1)
         self.array_slider.setValue(0)
+        print(f"[HOST] Generated {num_frames} frames for {num_heads} heads")
+
+    def _hsv_to_rgb_array(self, hue, n):
+        """Generate Nx3 RGB colors with given hue and random saturation/value."""
+        # Random saturation (0.5-1.0) and value (0.6-1.0) for variety
+        s = np.random.rand(n) * 0.5 + 0.5
+        v = np.random.rand(n) * 0.4 + 0.6
+
+        # HSV to RGB conversion
+        h = np.full(n, hue * 6)  # hue in [0, 6)
+        i = h.astype(int) % 6
+        f = h - i
+        p = v * (1 - s)
+        q = v * (1 - f * s)
+        t = v * (1 - (1 - f) * s)
+
+        rgb = np.zeros((n, 3), dtype=np.float32)
+        mask0 = (i == 0)
+        mask1 = (i == 1)
+        mask2 = (i == 2)
+        mask3 = (i == 3)
+        mask4 = (i == 4)
+        mask5 = (i == 5)
+
+        rgb[mask0] = np.stack([v[mask0], t[mask0], p[mask0]], axis=1)
+        rgb[mask1] = np.stack([q[mask1], v[mask1], p[mask1]], axis=1)
+        rgb[mask2] = np.stack([p[mask2], v[mask2], t[mask2]], axis=1)
+        rgb[mask3] = np.stack([p[mask3], q[mask3], v[mask3]], axis=1)
+        rgb[mask4] = np.stack([t[mask4], p[mask4], v[mask4]], axis=1)
+        rgb[mask5] = np.stack([v[mask5], p[mask5], q[mask5]], axis=1)
+
+        return rgb
 
     def _render_all(self):
         """Request render from all clients."""
