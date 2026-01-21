@@ -1,5 +1,5 @@
 """
-Qt ZMQ Host for Open3D Render Clients.
+NDV Display is built as a Qt ZMQ Host for Open3D based Render Clients.
 
 Acts as ZMQ ROUTER server on port 5555.
 Spawns WSL client processes and manages dynamic viewport grid.
@@ -485,7 +485,7 @@ class MainWindow(QMainWindow):
     def __init__(self, port=DEFAULT_PORT, num_clients=NUM_CLIENTS,
                  initial_width=506, initial_height=431):
         super().__init__()
-        self.setWindowTitle("Open3D ZMQ Host (v3.6.1)")
+        self.setWindowTitle("NDV Display (v3.6.1)")
         self.setGeometry(50, 50, 1400, 900)
 
         self.port = port
@@ -555,12 +555,12 @@ class MainWindow(QMainWindow):
             cmd = [
                 "wsl",
                 "bash",
-                f"{WSL_SCRIPT_PATH}/run_wsl_vis_clients_v3.6.sh",
+                f"{WSL_SCRIPT_PATH}/mndv_cli_starter.sh",
                 str(i), str(self.initial_width), str(self.initial_height),
                 self.wsl_host_ip,
             ] if self.wsl_host_ip is not None else [
                 "bash",
-                f"run_wsl_vis_clients_v3.6.sh",
+                f"mndv_cli_starter.sh",
                 str(i), str(self.initial_width), str(self.initial_height)
             ]
 
@@ -617,10 +617,15 @@ class MainWindow(QMainWindow):
         for i in range(self.grid_layout.columnCount()):
             self.grid_layout.setColumnStretch(i, 0)
 
-        # Calculate new grid dimensions
-        grid_cols = math.ceil(math.sqrt(num_heads))
-        grid_rows = math.ceil(num_heads / grid_cols)
-        print(f"[HOST] Creating {grid_rows}x{grid_cols} viewport grid for {num_heads} heads")
+        # Calculate new grid dimensions (handle 0 heads case)
+        if num_heads == 0:
+            grid_cols = 0
+            grid_rows = 0
+            print(f"[HOST] All clients destroyed")
+        else:
+            grid_cols = math.ceil(math.sqrt(num_heads))
+            grid_rows = math.ceil(num_heads / grid_cols)
+            print(f"[HOST] Creating {grid_rows}x{grid_cols} viewport grid for {num_heads} heads")
 
         # Create new viewports
         for i in range(num_heads):
@@ -644,7 +649,7 @@ class MainWindow(QMainWindow):
             cmd = [
                 "wsl",
                 "bash",
-                f"{WSL_SCRIPT_PATH}/run_wsl_vis_clients_v3.6.sh",
+                f"{WSL_SCRIPT_PATH}/mndv_cli_starter.sh",
                 str(i), str(self.initial_width), str(self.initial_height),
                 self.wsl_host_ip,
             ]
@@ -693,8 +698,8 @@ class MainWindow(QMainWindow):
                     'width': vp.render_width,
                     'height': vp.render_height
                 })
-                # Apply current render options from GUI
-                self._on_rendering_changed()
+                # Apply all current settings from GUI to this client
+                self._sync_all_settings_to_client(client_id)
                 vp.request_render()
         elif 'point_index' in response:
             idx = response['point_index']
@@ -708,6 +713,50 @@ class MainWindow(QMainWindow):
         elif 'error' in response:
             print(f"[HOST] Client {client_id} error: {response['error']}")
 
+    def _sync_all_settings_to_client(self, client_id):
+        """Send all current UI settings to a specific client."""
+        # Point size
+        actual_size = self.point_size_slider.value() / 15.0
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_POINT_SIZE', 'size': actual_size})
+
+        # Background color
+        r = self.red_slider.value() / 100.0
+        g = self.green_slider.value() / 100.0
+        b = self.blue_slider.value() / 100.0
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_BACKGROUND', 'r': r, 'g': g, 'b': b})
+
+        # Projection mode
+        is_perspective = self.perspective_checkbox.isChecked()
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_PROJECTION', 'perspective': is_perspective})
+
+        # Normals settings
+        show_normals = self.show_normals_checkbox.isChecked()
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_SHOW_NORMALS', 'show': show_normals})
+
+        normal_size = self.normal_size_slider.value() / 100.0
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_NORMAL_SIZE', 'size': normal_size})
+
+        normal_gray = self.normal_color_slider.value() / 100.0
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_NORMAL_COLOR', 'gray': normal_gray})
+
+        line_width = self.line_width_slider.value() / 100.0
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_LINE_WIDTH', 'width': line_width})
+
+        # Rendering settings
+        msaa_text = self.msaa_combo.currentText()
+        msaa = int(msaa_text.split()[0])
+        self.zmq_thread.send_command(client_id, {
+            'cmd': 'SET_RENDERING',
+            'msaa': msaa,
+            'antialiasing': self.aa_checkbox.isChecked(),
+            'aa_temporal': self.aa_temporal_checkbox.isChecked(),
+            'ambient_occlusion': self.ao_checkbox.isChecked(),
+            'ao_ssct': self.ao_ssct_checkbox.isChecked(),
+            'post_processing': self.postproc_checkbox.isChecked(),
+            'shadowing': self.shadow_checkbox.isChecked(),
+            'shadow_type': self.shadow_type_combo.currentText()
+        })
+
     def _create_control_panel(self):
         """Create control panel with tabs."""
         panel = QWidget()
@@ -715,7 +764,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout()
         panel.setLayout(layout)
 
-        title = QLabel("ZMQ Host (v3.6.1)")
+        title = QLabel("NDV Display (v3.6.1)")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-weight: bold; font-size: 16px; padding: 10px;")
         layout.addWidget(title)
@@ -850,7 +899,7 @@ class MainWindow(QMainWindow):
         gen_layout = QHBoxLayout()
         gen_layout.addWidget(QLabel("Heads:"))
         self.heads_input = QLineEdit(str(self.default_num_clients))
-        self.heads_input.setValidator(QIntValidator(1, 999))
+        self.heads_input.setValidator(QIntValidator(0, 999))  # Allow 0 to kill all clients
         self.heads_input.setFixedWidth(50)
         gen_layout.addWidget(self.heads_input)
         gen_layout.addWidget(QLabel("Points:"))
@@ -1205,6 +1254,14 @@ class MainWindow(QMainWindow):
         # Rebuild clients/viewports if count changed
         self._rebuild_clients(num_heads)
 
+        # If 0 heads, just destroy clients and return (no data generation)
+        if num_heads == 0:
+            self.xyzsc_list = []
+            self.array_slider.setRange(0, 0)
+            self.array_slider.setValue(0)
+            print(f"[HOST] All clients destroyed, no data generated")
+            return
+
         # Wait for new clients to connect (can take up to 3 minutes for WSL startup)
         if len(self.zmq_thread.clients) < num_heads:
             print(f"[HOST] Waiting for {num_heads} clients to connect (this may take a few minutes)...")
@@ -1342,7 +1399,7 @@ class MainWindow(QMainWindow):
 def main():
     import argparse
 
-    parser = argparse.ArgumentParser(description='Open3D ZMQ Qt Host')
+    parser = argparse.ArgumentParser(description='NDV Display Host')
     parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='ZMQ port')
     parser.add_argument('--clients', type=int, default=NUM_CLIENTS, help='Number of clients')
     parser.add_argument('--width', type=int, default=506, help='Initial render width')
@@ -1350,7 +1407,7 @@ def main():
     args = parser.parse_args()
 
     print("=" * 60)
-    print("Open3D ZMQ Qt Host v3.6")
+    print("NDV Display Host v3.6.1")
     print("=" * 60)
     print(f"Port: {args.port}")
     print(f"Clients: {args.clients}")

@@ -1,4 +1,4 @@
-# Transformer MSU Visualizer
+# NDV Display (Native-Dimensional Vision Display)
 
 ## Project Overview
 
@@ -13,7 +13,7 @@ Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with 
 
 Data is provided as a list of XYZSC arrays for animation/time-series visualization.
 
-**Frame pickle format** (v3.6): List of tuples, either:
+**Frame pickle format** (v3.6+): List of tuples, either:
 - `(xyz, colors)` - Basic format (Nx3 positions, Nx3 RGB colors 0-1)
 - `(xyz, colors, normals)` - With normals (Nx3 unit normal vectors)
 
@@ -34,21 +34,23 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
 ### v3.6 - Remote Rendering with ZMQ
 - **Status**: Superseded by v3.6.1
 - Multi-viewport rendering via WSL clients
-- Files:
-  - `vis_v3.6.qt_zmq.py` - Windows Qt host (UI + ZMQ server)
-  - `vis_v3.6.cli_zmq.py` - WSL render client (Open3D offscreen)
-  - `run_wsl_vis_clients_v3.6.sh` - Helper script to launch WSL clients
 
-### v3.6.1 - Dynamic Heads & Rendering Options (Current)
+### v3.6.1 - NDV Display (Current)
 - **Status**: Current release (Jan 2026)
-- Dynamic grid layout: 1-16 heads with auto-sized NxM grid
+- Renamed to NDV Display
+- Dynamic grid layout: 0-16 heads with auto-sized NxM grid
 - Auto-detect WSL host IP from ipconfig (no manual configuration)
 - Clients spawned on-demand when generating test data
 - Rendering quality options: MSAA (1/2/4/8), AA, temporal AA, AO, SSCT, post-processing, shadows (PCF/VSM)
 - Point index query via middle-click (ID map rendering with 24-bit encoding)
 - Configurable test data generation: heads count and points count
+- All UI settings synced to new clients on connection
+- Files:
+  - `mndv.py` - Windows Qt host (UI + ZMQ server)
+  - `mndv_cli.py` - WSL render client (Open3D offscreen)
+  - `mndv_cli_starter.sh` - Helper script to launch WSL clients
 
-## v3.6 Architecture
+## Architecture
 
 ```
 Windows (Qt Host)                    WSL (Render Clients)
@@ -67,7 +69,7 @@ Windows (Qt Host)                    WSL (Render Clients)
 +------------------+
 
 Data Flow:
-1. Host generates frames, writes to temp/frames.pkl
+1. Host generates frames, writes to temp/frames_h{i}.pkl (per head)
 2. Host sends LOAD_FRAMES_FILE command (relative path)
 3. Clients load pickle, store frames locally
 4. Host sends camera/render commands
@@ -86,6 +88,7 @@ Commands (Host -> Client):
 - `SET_SHOW_NORMALS` - Toggle normal vector visualization
 - `SET_NORMAL_SIZE` - Set normal line length multiplier
 - `SET_NORMAL_COLOR` - Set normal line grayscale color
+- `SET_LINE_WIDTH` - Set normal line width
 - `SET_RENDERING` - Configure View rendering options (MSAA, AA, AO, shadows, post-processing)
 - `QUERY_POINT` - Query point index at (x, y) via ID map render (middle-click)
 - `RESIZE` - Resize render buffer
@@ -130,73 +133,36 @@ Tested versions (Jan 2026):
 - PyQt6 6.x
 - pyzmq 26.x
 
-## Running v3.6.1
+## Running NDV Display
 
 ```bash
 # On Windows - starts Qt host (clients spawn when you click Test)
-python vis_v3.6.qt_zmq.py
+python mndv.py
 ```
 
 Usage:
-1. Set number of heads (1-16) and points in the UI
+1. Set number of heads (0-16) and points in the UI
 2. Click "Test" to spawn clients and generate data
 3. Clients connect and render automatically
 4. Adjust rendering options, camera, etc.
+5. Set heads to 0 and click "Test" to destroy all clients
 
 ## File Structure
 
 ```
+mndv.py                  # Qt host with ZMQ server (release)
+mndv_cli.py              # WSL render client (release)
+mndv_cli_starter.sh      # Helper script to launch WSL client
 vis_v3.4.py              # Working single-window reference
 vis_v3.5.*.py            # Dead branch (multiport investigation)
-vis_v3.6.qt_zmq.py       # Qt host with ZMQ server (release)
-vis_v3.6.cli_zmq.py      # WSL render client (release)
 vis_v3.6.test_*.py       # Test/development versions
 vis_v3.6.zmqdbg_*.py     # Debug versions with extra logging
-run_wsl_vis_clients_v3.6.sh    # Helper script to launch WSL client
-temp/frames.pkl          # Shared frame data (generated at runtime)
+temp/frames_h*.pkl       # Frame data per head (generated at runtime)
 log_cl_*.log             # Client logs for debugging
 todo_3.6_release.md      # Development progress tracking
 ```
 
-## Project Evolution
-
-### Development Timeline
-
-**v3.4** (Working Reference)
-- Established single-window architecture with offscreen rendering
-- PyQt6 UI with Open3D OffscreenRenderer
-- Basic camera controls (rotate, zoom)
-
-**v3.5** (Abandoned)
-- Attempted multi-window via multiple Open3D instances
-- Failed due to Open3D GUI limitations on Windows
-
-**v3.6** (Feature Complete)
-- Pivoted to client-server architecture using ZMQ
-- WSL clients handle Open3D rendering (works around Windows limitations)
-- Windows host provides Qt UI and coordinates rendering
-
-Key v3.6 milestones:
-1. Basic ZMQ communication and 2x2 viewport grid
-2. Frame-based animation with pickle file transfer
-3. Queue optimization: render-in-flight gating, frame index throttling
-4. Camera controls: pan (right-drag), perspective/orthographic toggle
-5. Normal vector visualization via LineSet geometry
-
-**v3.6.1** (Current)
-- Dynamic head management with on-demand client spawning
-- Auto WSL IP detection from ipconfig
-- Rendering quality controls (MSAA, AA, AO, shadows, post-processing)
-- Point index query via middle-click
-
-Key v3.6.1 milestones:
-1. WSL IP auto-detection (parse ipconfig for WSL adapter)
-2. Dynamic grid layout (1-16 heads, auto-sized NxM)
-3. Clients spawned on Test button, killed when reducing heads
-4. SET_RENDERING command with full View options
-5. QUERY_POINT with ID-map encoding (24-bit = 16M points)
-
-### Architecture Decisions
+## Architecture Decisions
 
 **Why ZMQ + WSL?**
 - Open3D's offscreen rendering works more reliably on Linux

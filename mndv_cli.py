@@ -1,15 +1,15 @@
 """
-ZeroMQ Client Renderer for Open3D OffscreenRenderer.
+NDV Display - ZeroMQ Client Renderer for Open3D OffscreenRenderer.
 
 Connects to Qt host on port 5555 and waits for rendering commands.
 Each instance has an ID used for routing.
 
 Usage (in WSL):
     pushd /mnt/d/development/Transformer_MSU_scripts
-    uv run python vis_v3.6.cli_zmq.py --id 0
+    uv run python mndv_cli.py --id 0
     popd
 
-v3.6.cli_zmq - Client mode (connects to Qt host)
+v3.6.1 - Client mode (connects to Qt host)
 """
 
 import json

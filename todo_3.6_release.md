@@ -42,12 +42,15 @@
 - [x] Add point-idx-query on click (render ID map, middle-click to query)
 - [x] Clarify in readme: size/transparency capabilities with current rendering
 - [x] Multi-head data generation with dynamic grid layout
-- [ ] Full integration test all features
+- [x] Full integration test all features
 - [x] Update CLAUDE.md documentation
 - [x] Update readme.md with project status
 - [x] Clean up test files or mark as deprecated
-- [x] get tgt ip for wsl from host ipconfig query, ip for "Ethernet adapter (.*) WSL (.*)" 
-
+- [x] Get tgt ip for wsl from host ipconfig query, ip for "Ethernet adapter (.*) WSL (.*)" 
+- [x] When the new windows are created - all the current settings (render, sizes, bg color, etc) have to be applied
+- [x] allow 0 heads to shut down all clients
+- [x] rename vis_v3.6.qt_zmq.py -> mndv.py, vis_v3.6.cli_zmq.py -> mndv_cli.py, run_wsl_vis_clients_v3.6.sh -> mndv_cli_starter.sh
+- [ ] review overall code structure for further modularization and cleanup
 ---
 
 ## Progress Notes
@@ -117,3 +120,9 @@
   - Each head gets distinct hue-shifted color palette
   - Each head has rotated point distribution for visual distinction
   - Sends head-specific LOAD_FRAMES_FILE to each client
+
+### 2026-01-21: New Client Settings Sync (v3.6.1)
+- Host: Added `_sync_all_settings_to_client(client_id)` helper method
+- Host: Sends all current UI settings (point size, background, projection, normals, line width, rendering) to newly connected clients
+- Host: Called after frame load in `_on_response_received()` instead of just `_on_rendering_changed()`
+- Ensures visual consistency when spawning additional clients after adjusting settings

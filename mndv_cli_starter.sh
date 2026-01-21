@@ -12,7 +12,7 @@ if [ -z "$HOST" ]; then
   # No IP provided - run locally with 127.0.0.1
   HOST="127.0.0.1"
   echo "Running locally with HOST=$HOST"
-  python vis_v3.6.cli_zmq.py \
+  python mndv_cli.py \
     --id "$ID" \
     --width "$WIDTH" \
     --height "$HEIGHT" \
@@ -21,7 +21,7 @@ else
   # IP provided - run via uv (WSL mode)
   echo "Running via uv with HOST=$HOST"
   source $HOME/.local/bin/env
-  uv run python vis_v3.6.cli_zmq.py \
+  uv run python mndv_cli.py \
     --id "$ID" \
     --width "$WIDTH" \
     --height "$HEIGHT" \

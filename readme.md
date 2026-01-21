@@ -1,4 +1,4 @@
-# Transformer MSU Visualizer
+# NDV Display (N-Dimensional Visualizer)
 
 Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
 
@@ -8,8 +8,8 @@ Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with 
 |---------|--------|-------------|
 | v3.4 | Working reference | Single window, single Open3D instance |
 | v3.5 | Dead branch | Multiport investigation (abandoned) |
-| v3.6 | Feature complete | Multi-viewport via ZMQ + WSL remote rendering |
-| v3.6.1 | **Current** | Dynamic heads, auto WSL IP, rendering options, point query |
+| v3.6 | Superseded | Multi-viewport via ZMQ + WSL remote rendering |
+| v3.6.1 | **Current** | NDV Display - dynamic heads, auto WSL IP, rendering options |
 
 ## Data Format
 
@@ -20,7 +20,7 @@ Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with 
 
 Provide data as a list of arrays for animation/time-series visualization.
 
-**Frame pickle format** (v3.6): List of tuples, either:
+**Frame pickle format** (v3.6+): List of tuples, either:
 - `(xyz, colors)` - Basic format (Nx3 positions, Nx3 RGB colors 0-1)
 - `(xyz, colors, normals)` - With normals (Nx3 unit normal vectors)
 
@@ -35,7 +35,7 @@ Working single-window visualizer with all core features:
 python vis_v3.4.py
 ```
 
-## v3.6.1 - Multi-Viewport with ZMQ (Current)
+## v3.6.1 - NDV Display (Current)
 
 Remote rendering architecture: Qt host on Windows, Open3D clients in WSL.
 
@@ -52,12 +52,14 @@ Remote rendering architecture: Qt host on Windows, Open3D clients in WSL.
 - Render-in-flight gating prevents queue overflow
 
 **New in v3.6.1:**
-- Dynamic grid layout (1-16 heads, auto-sized NxM grid)
+- Dynamic grid layout (0-16 heads, auto-sized NxM grid)
 - Auto-detect WSL host IP from ipconfig
 - Clients spawned on-demand when generating data
 - Rendering options: MSAA (1/2/4/8), AA, AO, post-processing, shadows
 - Point index query via middle-click (ID map rendering)
 - Configurable test data: heads count and points count
+- All UI settings synced to new clients on connection
+- Set heads to 0 to destroy all clients (for testing)
 
 ### Architecture
 
@@ -65,7 +67,7 @@ Remote rendering architecture: Qt host on Windows, Open3D clients in WSL.
 Windows (Qt Host)                    WSL (Render Clients)
 +------------------+                 +------------------+
 | PyQt6 MainWindow |                 | Client 0         |
-|   2x2 Viewports  |    ZMQ ROUTER   |   Open3D         |
+|   NxM Viewports  |    ZMQ ROUTER   |   Open3D         |
 |   Control Panel  |<--------------->|   Offscreen      |
 +------------------+    /DEALER      +------------------+
                                      | Client 1, 2, 3...|
@@ -74,7 +76,7 @@ Windows (Qt Host)                    WSL (Render Clients)
 
 ### Data Flow
 
-1. Host generates frames, writes to `temp/frames.pkl`
+1. Host generates frames, writes to `temp/frames_h{i}.pkl` (per head)
 2. Host sends `LOAD_FRAMES_FILE` command (relative path)
 3. Clients load pickle file, store frames locally
 4. Host sends camera/render commands per viewport
@@ -84,7 +86,7 @@ Windows (Qt Host)                    WSL (Render Clients)
 
 ```bash
 # Windows - starts Qt host and auto-spawns WSL clients
-python vis_v3.6.qt_zmq.py
+python mndv.py
 ```
 
 ### ZMQ Commands
@@ -142,14 +144,14 @@ Tested: Python 3.12+, NumPy 2.4, Open3D 0.19, PyQt6 6.x, pyzmq 26.x
 ## Files
 
 ```
+mndv.py                  # Qt host + ZMQ server (release)
+mndv_cli.py              # WSL render client (release)
+mndv_cli_starter.sh      # WSL client launcher script
 vis_v3.4.py              # Single-window reference (working)
 vis_v3.5.*.py            # Multiport investigation (dead branch)
-vis_v3.6.qt_zmq.py       # Qt host + ZMQ server (release)
-vis_v3.6.cli_zmq.py      # WSL render client (release)
 vis_v3.6.test_*.py       # Test/development versions
 vis_v3.6.zmqdbg_*.py     # Debug versions
-run_wsl_vis_clients_v3.6.sh    # WSL client launcher script
-temp/frames.pkl          # Shared frame data (runtime)
+temp/frames_h*.pkl       # Frame data per head (runtime)
 log_cl_*.log             # Client debug logs
 todo_3.6_release.md      # Development progress tracking
 CLAUDE.md                # Detailed project documentation
@@ -157,7 +159,7 @@ CLAUDE.md                # Detailed project documentation
 
 ## Project Status (Jan 2026)
 
-v3.6.1 is the current release with all planned functionality:
+v3.6.1 (NDV Display) is the current release with all planned functionality:
 - Multi-viewport rendering via ZMQ client-server architecture
 - Dynamic head count with on-demand client spawning
 - Auto-detect WSL host IP (no manual configuration)
@@ -166,5 +168,6 @@ v3.6.1 is the current release with all planned functionality:
 - Point index query via middle-click
 - Normal vector visualization with user-provided normals
 - Animation playback with adjustable speed
+- Settings sync to new clients on connection
 
 See `CLAUDE.md` for detailed architecture documentation and `todo_3.6_release.md` for development history.
