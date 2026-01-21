@@ -1,6 +1,8 @@
-# NDV Display (N-Dimensional Visualizer)
+# NDV Display (Native-Dimensional Visualizer)
 
-Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
+Point cloud visualizer for native-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
+
+**Current Version:** v3.6.1 Release (Jan 2026)
 
 ## Versions
 
@@ -9,7 +11,7 @@ Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with 
 | v3.4 | Working reference | Single window, single Open3D instance |
 | v3.5 | Dead branch | Multiport investigation (abandoned) |
 | v3.6 | Superseded | Multi-viewport via ZMQ + WSL remote rendering |
-| v3.6.1 | **Current** | NDV Display - dynamic heads, auto WSL IP, rendering options |
+| v3.6.1 | **Release** | NDV Display - dynamic heads, auto WSL IP, rendering options |
 
 ## Data Format
 
@@ -35,7 +37,7 @@ Working single-window visualizer with all core features:
 python vis_v3.4.py
 ```
 
-## v3.6.1 - NDV Display (Current)
+## v3.6.1 Release - NDV Display
 
 Remote rendering architecture: Qt host on Windows, Open3D clients in WSL.
 
@@ -153,21 +155,7 @@ vis_v3.6.test_*.py       # Test/development versions
 vis_v3.6.zmqdbg_*.py     # Debug versions
 temp/frames_h*.pkl       # Frame data per head (runtime)
 log_cl_*.log             # Client debug logs
-todo_3.6_release.md      # Development progress tracking
 CLAUDE.md                # Detailed project documentation
 ```
 
-## Project Status (Jan 2026)
-
-v3.6.1 (NDV Display) is the current release with all planned functionality:
-- Multi-viewport rendering via ZMQ client-server architecture
-- Dynamic head count with on-demand client spawning
-- Auto-detect WSL host IP (no manual configuration)
-- Full camera controls (rotate, pan, zoom, projection modes)
-- Rendering quality options (MSAA, AA, AO, shadows, post-processing)
-- Point index query via middle-click
-- Normal vector visualization with user-provided normals
-- Animation playback with adjustable speed
-- Settings sync to new clients on connection
-
-See `CLAUDE.md` for detailed architecture documentation and `todo_3.6_release.md` for development history.
+See `CLAUDE.md` for detailed architecture documentation and implementation notes.

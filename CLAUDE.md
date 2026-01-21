@@ -1,8 +1,10 @@
-# NDV Display (Native-Dimensional Vision Display)
+# NDV Display (Native-Dimensional Visualizer)
 
 ## Project Overview
 
 Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
+
+**Current Version:** v3.6.1 Release (Jan 2026)
 
 ## Data Format
 
@@ -35,9 +37,8 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
 - **Status**: Superseded by v3.6.1
 - Multi-viewport rendering via WSL clients
 
-### v3.6.1 - NDV Display (Current)
+### v3.6.1 - NDV Display Release
 - **Status**: Current release (Jan 2026)
-- Renamed to NDV Display
 - Dynamic grid layout: 0-16 heads with auto-sized NxM grid
 - Auto-detect WSL host IP from ipconfig (no manual configuration)
 - Clients spawned on-demand when generating test data
@@ -159,7 +160,6 @@ vis_v3.6.test_*.py       # Test/development versions
 vis_v3.6.zmqdbg_*.py     # Debug versions with extra logging
 temp/frames_h*.pkl       # Frame data per head (generated at runtime)
 log_cl_*.log             # Client logs for debugging
-todo_3.6_release.md      # Development progress tracking
 ```
 
 ## Architecture Decisions
@@ -178,3 +178,33 @@ todo_3.6_release.md      # Development progress tracking
 - User controls the normal vectors for their specific data
 - Avoids expensive KDTree computation on every frame
 - More accurate normals for domain-specific visualizations
+
+## Implementation Notes
+
+**Point size scaling:**
+- UI slider range 1-300, divided by 15 for offscreen rendering (`actual_size = value / 15.0`)
+
+**ZMQ queue optimization:**
+- Throttling implemented for RENDER, SET_FRAME_INDEX commands
+- Client applies state only before actual render
+- Prevents flooding (~200 commands causes client hang)
+
+**Point index query (ID map):**
+- RGB encoding: `index = R + G*256 + B*65536` (24-bit = 16M points)
+- Temporarily disables AA/MSAA/post-processing for accurate pixel lookup
+
+**Normal vectors:**
+- Normals provided in frame data (NOT auto-estimated)
+- Frame format: `(xyz, colors, normals)` tuples - backward compatible with `(xyz, colors)`
+- LineSet geometry rebuilt on frame change when enabled
+
+**Multi-head data generation:**
+- Generates separate `temp/frames_h{i}.pkl` per head
+- Each head has rotated point distribution for visual distinction
+
+## Development History
+
+- **v3.4**: Single-window reference with offscreen rendering
+- **v3.5**: Failed multi-window attempt (Open3D limitations)
+- **v3.6**: ZMQ client-server architecture, 2x2 viewport grid, camera controls, normal vectors
+- **v3.6.1**: Dynamic heads, auto WSL IP, rendering options, point query, settings sync
