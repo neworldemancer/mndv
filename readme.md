@@ -8,7 +8,8 @@ Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with 
 |---------|--------|-------------|
 | v3.4 | Working reference | Single window, single Open3D instance |
 | v3.5 | Dead branch | Multiport investigation (abandoned) |
-| v3.6 | **Feature complete** | Multi-viewport via ZMQ + WSL remote rendering |
+| v3.6 | Feature complete | Multi-viewport via ZMQ + WSL remote rendering |
+| v3.6.1 | **Current** | Dynamic heads, auto WSL IP, rendering options, point query |
 
 ## Data Format
 
@@ -34,13 +35,14 @@ Working single-window visualizer with all core features:
 python vis_v3.4.py
 ```
 
-## v3.6 - Multi-Viewport with ZMQ (Feature Complete)
+## v3.6.1 - Multi-Viewport with ZMQ (Current)
 
 Remote rendering architecture: Qt host on Windows, Open3D clients in WSL.
 
 ### Features
 
-- 2x2 viewport grid with independent camera controls
+**Core (v3.6):**
+- Multi-viewport grid with independent camera controls
 - Camera: rotate (left-drag), pan (right-drag), zoom (wheel)
 - Perspective/orthographic projection toggle
 - Normal vector visualization (LineSet) with size/color controls
@@ -48,6 +50,14 @@ Remote rendering architecture: Qt host on Windows, Open3D clients in WSL.
 - Point size control with offscreen rendering scale
 - Background color adjustment
 - Render-in-flight gating prevents queue overflow
+
+**New in v3.6.1:**
+- Dynamic grid layout (1-16 heads, auto-sized NxM grid)
+- Auto-detect WSL host IP from ipconfig
+- Clients spawned on-demand when generating data
+- Rendering options: MSAA (1/2/4/8), AA, AO, post-processing, shadows
+- Point index query via middle-click (ID map rendering)
+- Configurable test data: heads count and points count
 
 ### Architecture
 
@@ -90,6 +100,8 @@ python vis_v3.6.qt_zmq.py
 | `SET_SHOW_NORMALS` | Toggle normal vector display |
 | `SET_NORMAL_SIZE` | Set normal line length |
 | `SET_NORMAL_COLOR` | Set normal line color (grayscale) |
+| `SET_RENDERING` | Configure MSAA, AA, AO, post-processing, shadows |
+| `QUERY_POINT` | Query point index at (x,y) via ID map render |
 | `RESIZE` | Resize render buffer |
 | `RENDER` | Request rendered image |
 | `QUIT` | Shutdown client |
@@ -98,6 +110,12 @@ python vis_v3.6.qt_zmq.py
 
 - **Renderer deletion crashes Open3D** - Old renderers stashed instead of deleted (small memory leak)
 - **Render-in-flight gating** - Max one RENDER per viewport in flight to prevent queue overflow
+
+### Limitations
+
+- **No transparency/alpha support** - Point clouds use RGB colors only (no RGBA)
+- **Point size** - Supported via `SET_POINT_SIZE` (range 1-300, scaled for offscreen rendering)
+- **Per-point size** - Not supported; all points share the same size
 
 ## Installation
 
@@ -133,11 +151,14 @@ CLAUDE.md                # Detailed project documentation
 
 ## Project Status (Jan 2026)
 
-v3.6 is feature complete with all planned functionality implemented:
+v3.6.1 is the current release with all planned functionality:
 - Multi-viewport rendering via ZMQ client-server architecture
+- Dynamic head count with on-demand client spawning
+- Auto-detect WSL host IP (no manual configuration)
 - Full camera controls (rotate, pan, zoom, projection modes)
+- Rendering quality options (MSAA, AA, AO, shadows, post-processing)
+- Point index query via middle-click
 - Normal vector visualization with user-provided normals
 - Animation playback with adjustable speed
-- Queue optimization to prevent render backpressure
 
 See `CLAUDE.md` for detailed architecture documentation and `todo_3.6_release.md` for development history.

@@ -40,12 +40,12 @@
 ## Testing & Polish - 2 - will be 3.6.1  patch
 - [x] Add antialiasing/rendering options selection (MSAA, AA, AO, PostProc, Shadows)
 - [x] Add point-idx-query on click (render ID map, middle-click to query)
-- [ ] Clarify in readme: size/transparency capabilities with current rendering
+- [x] Clarify in readme: size/transparency capabilities with current rendering
 - [x] Multi-head data generation with dynamic grid layout
 - [ ] Full integration test all features
-- [ ] Update CLAUDE.md documentation
-- [ ] Update readme.md with project status
-- [ ] Clean up test files or mark as deprecated
+- [x] Update CLAUDE.md documentation
+- [x] Update readme.md with project status
+- [x] Clean up test files or mark as deprecated
 - [x] get tgt ip for wsl from host ipconfig query, ip for "Ethernet adapter (.*) WSL (.*)" 
 
 ---
