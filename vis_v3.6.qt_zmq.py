@@ -222,6 +222,24 @@ class ZMQHostThread(QThread):
         for identity in self.clients:
             self._send_to_client(identity, cmd)
 
+    def remove_client(self, client_id):
+        """Remove a client from tracking (when killed)."""
+        # Find and remove from clients dict
+        identity_to_remove = None
+        for identity, cid in self.clients.items():
+            if cid == client_id:
+                identity_to_remove = identity
+                break
+        if identity_to_remove:
+            del self.clients[identity_to_remove]
+            print(f"[HOST] Removed client {client_id} from ZMQ tracking")
+        # Clear pending commands
+        if client_id in self.pending_commands:
+            del self.pending_commands[client_id]
+        # Clear in-flight tracking
+        if client_id in self.in_flight:
+            del self.in_flight[client_id]
+
     def stop(self):
         """Stop server."""
         # Send QUIT to all clients
@@ -566,18 +584,18 @@ class MainWindow(QMainWindow):
         # Kill excess clients if shrinking
         while len(self.wsl_processes) > num_heads:
             proc = self.wsl_processes.pop()
-            print(f"[HOST] Killing excess client {len(self.wsl_processes)}")
+            killed_id = len(self.wsl_processes)
+            print(f"[HOST] Killing excess client {killed_id}")
             # Send QUIT command before terminating
-            self.zmq_thread.send_command(len(self.wsl_processes), {'cmd': 'QUIT'})
+            self.zmq_thread.send_command(killed_id, {'cmd': 'QUIT'})
+            # Remove from ZMQ tracking
+            self.zmq_thread.remove_client(killed_id)
             time.sleep(0.2)
             try:
                 proc.terminate()
                 proc.wait(timeout=2)
             except Exception as e:
                 print(f"[HOST] Error terminating client: {e}")
-
-        # Clear ZMQ client registrations for removed clients
-        # (They'll re-register when spawned)
 
         # Clear viewport grid
         for vp in self.viewports:
@@ -667,18 +685,8 @@ class MainWindow(QMainWindow):
                     'width': vp.render_width,
                     'height': vp.render_height
                 })
-                # Apply default render options: MSAA x8, no AA, yes postproc
-                self.zmq_thread.send_command(client_id, {
-                    'cmd': 'SET_RENDERING',
-                    'msaa': 8,
-                    'antialiasing': False,
-                    'aa_temporal': False,
-                    'ambient_occlusion': False,
-                    'ao_ssct': False,
-                    'post_processing': True,
-                    'shadows': False,
-                    'shadow_type': 'PCF'
-                })
+                # Apply current render options from GUI
+                self._on_rendering_changed()
                 vp.request_render()
         elif 'point_index' in response:
             idx = response['point_index']
@@ -881,7 +889,7 @@ class MainWindow(QMainWindow):
         msaa_row.addWidget(QLabel("MSAA:"))
         self.msaa_combo = QComboBox()
         self.msaa_combo.addItems(["1 (Off)", "2", "4", "8"])
-        self.msaa_combo.setCurrentIndex(0)
+        self.msaa_combo.setCurrentIndex(3)  # Default to x8
         self.msaa_combo.currentIndexChanged.connect(self._on_rendering_changed)
         msaa_row.addWidget(self.msaa_combo)
         render_layout.addLayout(msaa_row)
