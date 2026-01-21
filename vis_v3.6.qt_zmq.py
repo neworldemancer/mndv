@@ -658,6 +658,9 @@ class MainWindow(QMainWindow):
         # Print notable responses
         if 'frame_count' in response:
             print(f"[HOST] Client {client_id}: loaded {response['frame_count']} frames")
+            # Trigger render after successful frame load
+            if 0 <= client_id < len(self.viewports):
+                self.viewports[client_id].request_render()
         elif 'point_index' in response:
             idx = response['point_index']
             x, y = response.get('query_x', 0), response.get('query_y', 0)
