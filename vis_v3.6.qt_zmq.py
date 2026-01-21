@@ -800,6 +800,16 @@ class MainWindow(QMainWindow):
         self.normal_color_label = QLabel("0.80")
         normals_layout.addWidget(self.normal_color_label)
 
+        normals_layout.addWidget(QLabel("Line Width:"))
+        self.line_width_slider = QSlider(Qt.Orientation.Horizontal)
+        self.line_width_slider.setRange(5, 500)  # 0.05 to 5.0 (value/100)
+        self.line_width_slider.setValue(50)  # 0.5 default
+        self.line_width_slider.valueChanged.connect(self._on_line_width_changed)
+        normals_layout.addWidget(self.line_width_slider)
+
+        self.line_width_label = QLabel("0.50")
+        normals_layout.addWidget(self.line_width_label)
+
         tab1_layout.addWidget(normals_group)
 
         # Animation Controls
@@ -1062,6 +1072,14 @@ class MainWindow(QMainWindow):
         gray = value / 100.0
         self.normal_color_label.setText(f"{gray:.2f}")
         self.zmq_thread.send_to_all({'cmd': 'SET_NORMAL_COLOR', 'gray': gray})
+        self._render_all()
+
+    def _on_line_width_changed(self, value):
+        """Handle line width slider change."""
+        # Slider range 5-500 maps to 0.05-5.0
+        width = value / 100.0
+        self.line_width_label.setText(f"{width:.2f}")
+        self.zmq_thread.send_to_all({'cmd': 'SET_LINE_WIDTH', 'width': width})
         self._render_all()
 
     def _on_rendering_changed(self, _=None):

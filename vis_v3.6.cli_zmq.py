@@ -67,6 +67,7 @@ class Open3DRenderClient:
         self.show_normals = False
         self.normal_size = 0.1  # Length of normal lines (multiplier)
         self.normal_color = 0.8  # Grayscale 0.0-1.0
+        self.line_width = 0.5  # Width of normal lines
         self.normals_lineset = None  # LineSet geometry for normals
         self._normals_dirty = False  # True when normals need rebuild
 
@@ -147,7 +148,7 @@ class Open3DRenderClient:
             # Material for normals LineSet
             self.normals_material = o3d.visualization.rendering.MaterialRecord()
             self.normals_material.shader = "unlitLine"
-            self.normals_material.line_width = 0.5
+            self.normals_material.line_width = self.line_width
 
             self.log.info(f"Renderer initialized {self.width}x{self.height}")
             return True
@@ -713,6 +714,13 @@ class Open3DRenderClient:
 
         elif cmd == 'SET_NORMAL_COLOR':
             self.normal_color = float(request.get('gray', 0.8))
+            if self.show_normals:
+                self._normals_dirty = True
+            response['ok'] = True
+
+        elif cmd == 'SET_LINE_WIDTH':
+            self.line_width = float(request.get('width', 0.5))
+            self.normals_material.line_width = self.line_width
             if self.show_normals:
                 self._normals_dirty = True
             response['ok'] = True

@@ -100,6 +100,7 @@ python vis_v3.6.qt_zmq.py
 | `SET_SHOW_NORMALS` | Toggle normal vector display |
 | `SET_NORMAL_SIZE` | Set normal line length |
 | `SET_NORMAL_COLOR` | Set normal line color (grayscale) |
+| `SET_LINE_WIDTH` | Set normal line width (0.05-5.0) |
 | `SET_RENDERING` | Configure MSAA, AA, AO, post-processing, shadows |
 | `QUERY_POINT` | Query point index at (x,y) via ID map render |
 | `RESIZE` | Resize render buffer |
@@ -111,11 +112,16 @@ python vis_v3.6.qt_zmq.py
 - **Renderer deletion crashes Open3D** - Old renderers stashed instead of deleted (small memory leak)
 - **Render-in-flight gating** - Max one RENDER per viewport in flight to prevent queue overflow
 
-### Limitations
+### Point Cloud Properties
 
-- **No transparency/alpha support** - Point clouds use RGB colors only (no RGBA)
-- **Point size** - Supported via `SET_POINT_SIZE` (range 1-300, scaled for offscreen rendering)
-- **Per-point size** - Not supported; all points share the same size
+**Supported:**
+- **Point size** - Adjustable via slider (range 1-300, uniform for all points)
+- **Point color** - RGB per-point colors (Nx3 float, 0-1 range)
+- **Normal vectors** - Optional per-point normals with configurable size, color, and line width
+
+**Not supported:**
+- **Transparency/alpha** - No RGBA, RGB only
+- **Per-point size** - All points share the same size
 
 ## Installation
 
