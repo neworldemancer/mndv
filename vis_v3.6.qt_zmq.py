@@ -496,8 +496,12 @@ class MainWindow(QMainWindow):
 
         # WSL processes
         self.wsl_processes = []
-        self.wsl_host_ip = get_wsl_host_ip()
-        print(f"[HOST] Detected WSL host IP: {self.wsl_host_ip}")
+        try:
+            self.wsl_host_ip = get_wsl_host_ip()
+            print(f"[HOST] Detected WSL host IP: {self.wsl_host_ip}")
+        except RuntimeError as e:
+            print(f"[HOST] Error detecting WSL host IP. Assuming mac/linux localhost.")
+            self.wsl_host_ip = None
 
         # Data
         self.xyzsc_list = []
@@ -554,6 +558,10 @@ class MainWindow(QMainWindow):
                 f"{WSL_SCRIPT_PATH}/run_wsl_vis_clients_v3.6.sh",
                 str(i), str(self.initial_width), str(self.initial_height),
                 self.wsl_host_ip,
+            ] if self.wsl_host_ip is not None else [
+                "bash",
+                f"run_wsl_vis_clients_v3.6.sh",
+                str(i), str(self.initial_width), str(self.initial_height)
             ]
 
             print(f"[HOST] Starting client {i}: {' '.join(cmd)}")
