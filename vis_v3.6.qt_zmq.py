@@ -20,9 +20,9 @@ import zmq
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QHBoxLayout, QGridLayout, QLabel, QPushButton,
                              QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget,
-                             QSpinBox)
+                             QLineEdit)
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
-from PyQt6.QtGui import QPixmap, QImage
+from PyQt6.QtGui import QPixmap, QImage, QIntValidator
 
 import random
 
@@ -798,16 +798,15 @@ class MainWindow(QMainWindow):
         # Test data generation controls
         gen_layout = QHBoxLayout()
         gen_layout.addWidget(QLabel("Heads:"))
-        self.heads_spinbox = QSpinBox()
-        self.heads_spinbox.setRange(1, 16)
-        self.heads_spinbox.setValue(self.default_num_clients)
-        gen_layout.addWidget(self.heads_spinbox)
+        self.heads_input = QLineEdit(str(self.default_num_clients))
+        self.heads_input.setValidator(QIntValidator(1, 999))
+        self.heads_input.setFixedWidth(50)
+        gen_layout.addWidget(self.heads_input)
         gen_layout.addWidget(QLabel("Points:"))
-        self.points_spinbox = QSpinBox()
-        self.points_spinbox.setRange(1000, 500000)
-        self.points_spinbox.setSingleStep(10000)
-        self.points_spinbox.setValue(N_POINTS)
-        gen_layout.addWidget(self.points_spinbox)
+        self.points_input = QLineEdit(str(N_POINTS))
+        self.points_input.setValidator(QIntValidator(1, 9999999))
+        self.points_input.setFixedWidth(80)
+        gen_layout.addWidget(self.points_input)
         gen_btn = QPushButton("Test")
         gen_btn.clicked.connect(self._generate_test_data)
         gen_layout.addWidget(gen_btn)
@@ -1141,8 +1140,8 @@ class MainWindow(QMainWindow):
         import pickle
         import os
 
-        # Get number of heads from spinbox
-        num_heads = self.heads_spinbox.value()
+        # Get number of heads from input
+        num_heads = int(self.heads_input.text() or "1")
 
         # Rebuild clients/viewports if count changed
         self._rebuild_clients(num_heads)
@@ -1159,8 +1158,8 @@ class MainWindow(QMainWindow):
                     print(f"[HOST] Still waiting... {len(self.zmq_thread.clients)}/{num_heads} clients connected")
             print(f"[HOST] {len(self.zmq_thread.clients)} clients connected")
 
-        # Get number of points from spinbox
-        n = self.points_spinbox.value()
+        # Get number of points from input
+        n = int(self.points_input.text() or "1000")
         print(f"[HOST] Generating test data for {num_heads} heads, {n} points each...")
 
         script_dir = os.path.dirname(os.path.abspath(__file__))
