@@ -795,14 +795,20 @@ class MainWindow(QMainWindow):
         actions_layout = QVBoxLayout()
         actions_group.setLayout(actions_layout)
 
-        # Generate data with heads spinbox
+        # Test data generation controls
         gen_layout = QHBoxLayout()
         gen_layout.addWidget(QLabel("Heads:"))
         self.heads_spinbox = QSpinBox()
         self.heads_spinbox.setRange(1, 16)
         self.heads_spinbox.setValue(self.default_num_clients)
         gen_layout.addWidget(self.heads_spinbox)
-        gen_btn = QPushButton("Generate")
+        gen_layout.addWidget(QLabel("Points:"))
+        self.points_spinbox = QSpinBox()
+        self.points_spinbox.setRange(1000, 500000)
+        self.points_spinbox.setSingleStep(10000)
+        self.points_spinbox.setValue(N_POINTS)
+        gen_layout.addWidget(self.points_spinbox)
+        gen_btn = QPushButton("Test")
         gen_btn.clicked.connect(self._generate_test_data)
         gen_layout.addWidget(gen_btn)
         actions_layout.addLayout(gen_layout)
@@ -1153,13 +1159,13 @@ class MainWindow(QMainWindow):
                     print(f"[HOST] Still waiting... {len(self.zmq_thread.clients)}/{num_heads} clients connected")
             print(f"[HOST] {len(self.zmq_thread.clients)} clients connected")
 
-        print(f"[HOST] Generating test data for {num_heads} heads...")
+        # Get number of points from spinbox
+        n = self.points_spinbox.value()
+        print(f"[HOST] Generating test data for {num_heads} heads, {n} points each...")
 
         script_dir = os.path.dirname(os.path.abspath(__file__))
         temp_dir = os.path.join(script_dir, 'temp')
         os.makedirs(temp_dir, exist_ok=True)
-
-        n = N_POINTS
         n_r = 5
         num_frames = 60 * n_r
 
