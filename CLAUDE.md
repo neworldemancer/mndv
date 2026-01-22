@@ -1,10 +1,15 @@
 # NDV Display (Native-Dimensional Visualizer)
 
+## setup
+- **We are on windows for the host (Qt GUI) and WSL for the Open3D render clients.**
+- **local commands are on windows**, use accordngcly or your get stuff like "/usr/bin/bash: line 1: move: command not found"
+- On host - Always use py from conda **d:\development\miniforge3\condabin\conda.bat** env `mursvis_3.12`
+
 ## Project Overview
 
 Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
 
-**Current Version:** v3.6.1 Release (Jan 2026)
+**Current Version:** v3.7 Development (Jan 2026)
 
 ## Data Format
 
@@ -18,6 +23,13 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
 **Frame pickle format** (v3.6+): List of tuples, either:
 - `(xyz, colors)` - Basic format (Nx3 positions, Nx3 RGB colors 0-1)
 - `(xyz, colors, normals)` - With normals (Nx3 unit normal vectors)
+
+**Nd data pickle format** (v3.7): Dict with keys:
+- `version`: '3.7'
+- `n_heads`, `n_samples`, `n_dims`: Metadata
+- `heads`: List of {`points`: (S,d), `normals`: (S,d)} per head
+- `labels`: Optional dict of label arrays for coloring
+- `colors`: Pre-computed color modes dict {mode_name: (S,3) RGB}
 
 ## Version History
 
@@ -38,7 +50,7 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
 - Multi-viewport rendering via WSL clients
 
 ### v3.6.1 - NDV Display Release
-- **Status**: Current release (Jan 2026)
+- **Status**: Stable release (Jan 2026)
 - Dynamic grid layout: 0-16 heads with auto-sized NxM grid
 - Auto-detect WSL host IP from ipconfig (no manual configuration)
 - Clients spawned on-demand when generating test data
@@ -50,6 +62,21 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
   - `mndv.py` - Windows Qt host (UI + ZMQ server)
   - `mndv_cli.py` - WSL render client (Open3D offscreen)
   - `mndv_cli_starter.sh` - Helper script to launch WSL clients
+
+### v3.7 - N-Dimensional Visualization (datatour)
+- **Status**: Development (Jan 2026)
+- N-dimensional point cloud visualization via datatour projections
+- Projects Nd points to animated 3D frame sequences
+- Color modes: point_id, random, z_depth, label-based, one-vs-rest
+- Normalization modes: none, center, std, sphere, cube (applied before projection)
+- Pre-generates all norm projections for instant switching
+- Save/Load Nd data files (pickle format)
+- UI tabs: Display, View, Data
+- Files:
+  - `mndv_3.7.py` - Windows Qt host with datatour integration
+  - `mndv_3_7_data.py` - Data generation and I/O module
+  - `mndv_3.7_cli.py` - WSL render client (unchanged from v3.6.1)
+  - `mndv_3.7_cli_starter.sh` - Helper script to launch WSL clients
 
 ## Architecture
 
@@ -69,12 +96,19 @@ Windows (Qt Host)                    WSL (Render Clients)
 |   |ControlPnl|   |                 +------------------+
 +------------------+
 
-Data Flow:
+Data Flow (v3.6.1):
 1. Host generates frames, writes to temp/frames_h{i}.pkl (per head)
 2. Host sends LOAD_FRAMES_FILE command (relative path)
 3. Clients load pickle, store frames locally
 4. Host sends camera/render commands
 5. Clients render, return image bytes via ZMQ
+
+Data Flow (v3.7 - Nd visualization):
+1. Host loads/generates Nd data (points, normals, colors)
+2. For each norm mode: normalize Nd data, project via datatour, save frames
+3. Frame files: temp/frames_h{head}_{norm}.pkl
+4. Host sends LOAD_FRAMES_FILE for selected norm mode
+5. Norm change = load different file (instant), color change = regenerate all
 ```
 
 ### ZMQ Protocol
@@ -112,6 +146,7 @@ Responses (Client -> Host):
 
 1. **Open3D OffscreenRenderer deletion crashes** - Old renderers are stashed in a list instead of deleted (small memory leak, acceptable for infrequent resizes)
 2. **Render-in-flight gating** - Max one RENDER request per viewport in flight at a time to prevent queue overflow
+3. **Line width too thin in orthographic mode** - Normal vector lines appear much thinner without perspective; scale line width by ~5x when using orthographic projection
 
 ## Environment Setup
 
@@ -151,14 +186,25 @@ Usage:
 ## File Structure
 
 ```
+# v3.6.1 Release
 mndv.py                  # Qt host with ZMQ server (release)
 mndv_cli.py              # WSL render client (release)
 mndv_cli_starter.sh      # Helper script to launch WSL client
+
+# v3.7 Development
+mndv_3.7.py              # Qt host with datatour integration
+mndv_3_7_data.py         # Data generation and I/O module
+mndv_3.7_cli.py          # WSL render client (same as v3.6.1)
+mndv_3.7_cli_starter.sh  # Helper script to launch WSL clients
+
+# Legacy/Reference
 vis_v3.4.py              # Working single-window reference
 vis_v3.5.*.py            # Dead branch (multiport investigation)
 vis_v3.6.test_*.py       # Test/development versions
-vis_v3.6.zmqdbg_*.py     # Debug versions with extra logging
-temp/frames_h*.pkl       # Frame data per head (generated at runtime)
+
+# Runtime
+temp/frames_h*.pkl       # v3.6: Frame data per head
+temp/frames_h*_*.pkl     # v3.7: Frame data per head and norm mode
 log_cl_*.log             # Client logs for debugging
 ```
 
@@ -208,3 +254,4 @@ log_cl_*.log             # Client logs for debugging
 - **v3.5**: Failed multi-window attempt (Open3D limitations)
 - **v3.6**: ZMQ client-server architecture, 2x2 viewport grid, camera controls, normal vectors
 - **v3.6.1**: Dynamic heads, auto WSL IP, rendering options, point query, settings sync
+- **v3.7**: Nd visualization via datatour, color/norm modes, data I/O, UI tabs
