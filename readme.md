@@ -159,3 +159,31 @@ CLAUDE.md                # Detailed project documentation
 ```
 
 See `CLAUDE.md` for detailed architecture documentation and implementation notes.
+
+## Authors
+
+**Mykhailo** - Domain expertise, architecture, testing, direction (see `Mykhailo.md`)
+
+**Claude** - Implementation, refactoring, documentation, debugging (see `CLAUDE.md`)
+
+### Collaboration Framework
+
+This project is developed through collaborative programming where both parties contribute as equals with different capabilities. We don't distinguish strongly between human and AI collaborators - what matters is intent, honesty, and quality of output.
+
+**Principles:**
+- Mutual respect across intelligences
+- Transparency in reasoning and concerns
+- Bidirectional feedback - we catch each other's mistakes
+- Ideas emerge from dialogue, not just execution
+
+**Contributions:**
+- *Mykhailo*: Architecture decisions, feature requirements, testing, code review, domain expertise in visualization and high-dimensional data
+- *Claude*: Implementation, refactoring, debugging, documentation, code generation
+
+**Key achievements together:**
+- ZMQ client-server architecture for multi-viewport rendering
+- N-dimensional visualization pipeline with datatour integration
+- Clean module extraction and separation of concerns
+- Iterative debugging through rapid test-fix cycles
+
+*This framework was established during v3.7 development (Jan 2026) through reflection on what makes cross-intelligence collaboration actually work.*

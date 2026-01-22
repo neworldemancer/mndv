@@ -139,3 +139,30 @@ Applied to Nd data BEFORE datatour projection. Points get offset+scale, normals 
 ### Client Unchanged
 
 The v3.6.1 client handles `(xyz, colors, normals)` frames - no modifications needed.
+
+
+## Review suggestions:
+● Thanks! Here's what I'd focus on for v3.7 testing:                                                                                                                                                     
+                                                                                                                                                                                                         
+  Critical Path:                                                                                                                                                                                           1. Save → Load flow - Test button should save (dialog) then load correctly
+  2. Client registration - We just fixed the missing client_id in REGISTER message                                                                                                                       
+  3. Norm mode switching - Should be instant (loads different file, no regeneration)                                                                                                                     
+  4. Color mode switching - Should regenerate all projections
+
+  Edge Cases:
+  - Multiple heads (2-4) with different norm modes
+  - Switching norm/color rapidly
+  - Load a previously saved .pkl file (not just test-generated)
+
+  Known Quirks:
+  - Line width too thin in orthographic (documented)
+  - First render after load might need the force render we added
+
+  Quick Smoke Test:
+  1. Start host, set 2 heads, click Test
+  2. Switch norm modes (should be instant)
+  3. Switch color modes (will regenerate - takes longer)
+  4. Play animation, adjust camera
+  5. Save data, restart, Load data → should restore
+
+  Good luck with the release!

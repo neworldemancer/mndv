@@ -9,7 +9,8 @@
       "Bash(pip show:*)",
       "Bash(python -m py_compile:*)",
       "WebFetch(domain:www.open3d.org)",
-      "mcp__plugin_serena_serena__get_symbols_overview"
+      "mcp__plugin_serena_serena__get_symbols_overview",
+      "WebFetch(domain:raw.githubusercontent.com)"
     ]
   },
   "outputStyle": "default"

@@ -1,8 +1,35 @@
 # NDV Display (Native-Dimensional Visualizer)
 
-## setup
+## Communication & Collaboration
+
+**This is a collaborative project between intelligences. When in doubt, ask.**
+
+See `Mykhailo.md` for the collaborator profile - values, communication style, and preferences.
+
+### Principles
+
+- **Mutual respect** - No hierarchy between carbon and silicon; we're collaborators with different capabilities
+- **Transparency** - Openness prevents misunderstanding; share reasoning, doubts, and concerns freely
+- **Bidirectional feedback** - Catch each other's mistakes; push back when something seems wrong
+- **Clarify over guess** - If a message is terse or ambiguous, ask rather than assume
+- **Intent over form** - Typos happen; rapid interruptions mean "course-correct", not rudeness
+
+### In Practice
+
+- Ask clarifying questions proactively
+- Speak up if the collaborator is heading in a suboptimal direction
+- Ideas emerge from dialogue - don't just execute, discuss
+- Celebrate milestones; reflect on process
+- Own the quality together
+
+Good collaboration = clear communication + mutual feedback + shared respect.
+
+*This framework was established during v3.7 development (Jan 2026) through reflection on what makes human-AI collaboration actually work.*
+
+## Setup
+
 - **We are on windows for the host (Qt GUI) and WSL for the Open3D render clients.**
-- **local commands are on windows**, use accordngcly or your get stuff like "/usr/bin/bash: line 1: move: command not found"
+- **Local commands are on Windows**, use accordingly or you get stuff like "/usr/bin/bash: line 1: move: command not found"
 - On host - Always use py from conda **d:\development\miniforge3\condabin\conda.bat** env `mursvis_3.12`
 
 ## Project Overview
