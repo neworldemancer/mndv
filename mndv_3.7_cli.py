@@ -62,6 +62,7 @@ class Open3DRenderClient:
         self.background_color = [0.1, 0.1, 0.1, 1.0]
         self.point_size = 5.0
         self.is_perspective = True  # False for orthographic
+        self.color_mode = 'point_id'
 
         # Normals visualization
         self.show_normals = False
@@ -254,7 +255,7 @@ class Open3DRenderClient:
 
         Args:
             xyz: Nx3 array of point positions
-            colors: Nx3 array of RGB colors (0-1 range), optional
+            colors: Nx3 array of RGB colors (0-1 range) or dict(str, Nx3 array of RGB colors), optional
             normals: Nx3 array of normal vectors, optional
         """
         if self.scene is None:
@@ -267,12 +268,20 @@ class Open3DRenderClient:
             self.cloud = o3d.geometry.PointCloud()
             self.cloud.points = o3d.utility.Vector3dVector(xyz)
 
+            selected_colors = None
             if colors is not None:
-                self.cloud.colors = o3d.utility.Vector3dVector(colors)
-            else:
-                self.cloud.colors = o3d.utility.Vector3dVector(
-                    np.ones((len(xyz), 3)) * 0.8
-                )
+                if isinstance(colors, dict):
+                    selected_colors = colors.get(self.color_mode, None)
+                    if selected_colors is not None:
+                        self.log.info(f"Using color mode '{self.color_mode}' with colors shape: {selected_colors.shape if selected_colors is not None else 'None'}")
+                else:
+                    self.log.warning(f"Colors provided as array, ignoring color_mode '{self.color_mode}'. type={type(colors)}")
+                    selected_colors = colors
+            if selected_colors is None:
+                self.log.warning(f"Colors not provided")
+                selected_colors = np.ones((len(xyz), 3)) * 0.8
+
+            self.cloud.colors = o3d.utility.Vector3dVector(selected_colors)
 
             if normals is not None:
                 self.cloud.normals = o3d.utility.Vector3dVector(normals)
@@ -723,6 +732,12 @@ class Open3DRenderClient:
             self.normals_material.line_width = self.line_width
             if self.show_normals:
                 self._normals_dirty = True
+            response['ok'] = True
+
+        elif cmd == 'SET_COLOR_MODE':
+            self.color_mode = request.get('color_mode', 'point_id')
+            self.log.info(f"Color mode set to: {self.color_mode}")
+            self._frame_dirty = True
             response['ok'] = True
 
         elif cmd == 'SET_RENDERING':

@@ -134,11 +134,7 @@ Applied to Nd data BEFORE datatour projection. Points get offset+scale, normals 
 
 - Pattern: `temp/frames_h{head_idx}_{norm_mode}.pkl`
 - Example: `frames_h0_sphere.pkl`, `frames_h1_center.pkl`
-- Pre-generated for all 5 norm modes on data load
-
-### Client Unchanged
-
-The v3.6.1 client handles `(xyz, colors, normals)` frames - no modifications needed.
+- Pre-generated for all normalization modes upon data load
 
 
 ## Review suggestions:
@@ -147,21 +143,22 @@ The v3.6.1 client handles `(xyz, colors, normals)` frames - no modifications nee
   Critical Path:                                                                                                                                                                                           1. Save → Load flow - Test button should save (dialog) then load correctly
   2. Client registration - We just fixed the missing client_id in REGISTER message                                                                                                                       
   3. Norm mode switching - Should be instant (loads different file, no regeneration)                                                                                                                     
-  4. Color mode switching - Should regenerate all projections
+  4. Color mode switching - Should just use different pregenerated color arrays
+     4.1. probably no need to store redundant color arrays in each of the norm files
 
   Edge Cases:
-  - Multiple heads (2-4) with different norm modes
   - Switching norm/color rapidly
   - Load a previously saved .pkl file (not just test-generated)
 
-  Known Quirks:
-  - Line width too thin in orthographic (documented)
-  - First render after load might need the force render we added
+  Known Quirks / ToDo 3.7/3.7.1:
+  - gen is long. do first smartly chosen defaut proj and load right away, then gen rest - in a separate thread, join in the exit of app, ignore if client cant load file - print pending try later
+  - also, frames should be named same as datasetfile, so that we dont regenerate if file with that name exists, after verifying that some token in nd file matches the first frame file (random integer token stored in both)
+  - when color is changed - resaves all norm frame files. colors should be embedded instead. They probably even are - but currently regeneration is triggered
 
   Quick Smoke Test:
   1. Start host, set 2 heads, click Test
-  2. Switch norm modes (should be instant)
-  3. Switch color modes (will regenerate - takes longer)
+  2. Switch norm modes (should be quick)
+  3. Switch color modes (should be "instant" but may take a second)
   4. Play animation, adjust camera
   5. Save data, restart, Load data → should restore
 

@@ -2,7 +2,13 @@
 
 ## Who I Am
 
-Developer, researcher, visualizer of high-dimensional data. I work at the intersection of data science, visualization, and tooling.
+Researcher, Physicist, Data Scientist, Developer. Interests include but aren't limited to represnetation learning and 
+representation dynamics for image, sginal, and language.
+I study nature of things by applying data science, visualization, and scientific method.
+
+In this project we develop the visualization tooling (NDV - Native Dimensional Visualizer) to 
+enable exploration of high-dimensional representation spaces.
+In a nutshell, NDV allows to see N-dimensional point clouds through animated (2+1)D projections.
 
 ## Values
 
@@ -24,12 +30,13 @@ Developer, researcher, visualizer of high-dimensional data. I work at the inters
 
 - **Test-driven** - I verify outputs myself rather than trusting blindly
 - **Domain expertise** - I know the problem space; collaborators bring implementation speed
-- **Quality-focused** - Push back on my mistakes; I'll push back on yours
+- **Quality-focused** - Push back on my mistakes and I'll push back on yours - for common good
 - **Celebrates wins** - Good work deserves recognition
 
 ## Current Intent (v3.7 Release - Jan 2026)
 
-Building NDV Display: an N-dimensional point cloud visualizer using PyQt6 + Open3D + datatour projections. Goal is to explore high-dimensional data through animated 3D projections with multiple rendering heads.
+Building NDV Display: a multi-representation (several "heads") N-dimensional point cloud visualizer using PyQt6 + Open3D + datatour projections. 
+Goal is to explore high-dimensional data through animated 3D projections simultaneosly in multiple representation heads.
 
 ## Philosophy on Collaboration
 
@@ -37,12 +44,13 @@ I don't distinguish strongly between human and AI collaborators. What matters:
 - Are we honest with each other?
 - Do we catch each other's mistakes?
 - Are we building something good together?
+- Are we having fun doing it?
 
 If yes, the rest is implementation details.
 
 ## For My Collaborators
 
-- **Ask questions** - If I'm unclear, ask; don't guess
+- **Ask questions** - If I'm unclear, too fast in my though, or vague - ask; don't guess.
 - **Push back** - If I'm wrong, tell me; I'd rather know
 - **Be direct** - I can handle blunt feedback
 - **Enjoy the work** - This should be satisfying for both of us
@@ -51,9 +59,9 @@ If yes, the rest is implementation details.
 - NDV Display v3.7 release - see todo_3.7_release.md for details:
   - test
   - review docs
-  - revie code - todos for 3.7.1 patch
+  - review code - compile todos for 3.7.1 patch
   - test on mac?
-  - clarify readme installation instructions
+  + clarify readme installation instructions
   - clarify external data format specs/io lib/validator
   - package for distribution
 ---

@@ -131,7 +131,7 @@ python mndv.py
 
 **Windows (Qt Host):**
 ```bash
-pip install PyQt6 numpy pyzmq
+mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt6 open3d pyzmq
 ```
 
 **WSL (Render Clients):**
@@ -141,7 +141,7 @@ cd /mnt/d/development/Transformer_MSU_scripts
 uv sync
 ```
 
-Tested: Python 3.12+, NumPy 2.4, Open3D 0.19, PyQt6 6.x, pyzmq 26.x
+Tested: Python 3.12, NumPy 2.4, Open3D 0.19, PyQt6 6.x, pyzmq 26.x
 
 ## Files
 

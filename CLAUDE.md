@@ -34,9 +34,11 @@ Good collaboration = clear communication + mutual feedback + shared respect.
 
 ## Project Overview
 
-Point cloud visualizer for n-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
+Point cloud visualizer for n-dimensional scatter plot/vector field data using PyQt6 GUI with Open3D rendering
+without explicit dimensionality reduction - by observing data in native dimension - through a set of 
+(2+rest)-D projections of original data.
 
-**Current Version:** v3.7 Development (Jan 2026)
+**Current In-development Version:** v3.7 Development (Jan 2026)
 
 ## Data Format
 
@@ -55,7 +57,7 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
 - `version`: '3.7'
 - `n_heads`, `n_samples`, `n_dims`: Metadata
 - `heads`: List of {`points`: (S,d), `normals`: (S,d)} per head
-- `labels`: Optional dict of label arrays for coloring
+- `labels`: Optional dict of label_name->list[int] - per-point array if "class" for coloring
 - `colors`: Pre-computed color modes dict {mode_name: (S,3) RGB}
 
 ## Version History
@@ -179,8 +181,7 @@ Responses (Client -> Host):
 
 **Windows (Qt Host):**
 ```bash
-# Any Python 3.10+ with PyQt6, numpy, pyzmq
-pip install PyQt6 numpy pyzmq
+mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt6 open3d pyzmq
 ```
 
 **WSL (Render Clients):**
@@ -190,7 +191,7 @@ uv sync
 ```
 
 Tested versions (Jan 2026):
-- Python 3.12-3.14
+- Python 3.12. On windows host - other ones  don't work well with open3d
 - NumPy 2.4.1
 - Open3D 0.19.0
 - PyQt6 6.x
@@ -199,7 +200,7 @@ Tested versions (Jan 2026):
 ## Running NDV Display
 
 ```bash
-# On Windows - starts Qt host (clients spawn when you click Test)
+# On Windows - starts Qt host (clients spawn dynamically)
 python mndv.py
 ```
 

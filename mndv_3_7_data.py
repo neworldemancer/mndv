@@ -11,6 +11,7 @@ This module handles:
 import pickle
 import numpy as np
 from datatour.dtutils.rotations import gen_disp_ds
+from copy import deepcopy
 
 
 # =============================================================================
@@ -135,7 +136,7 @@ def z_depth_colormap(z_values):
 # datatour Projection
 # =============================================================================
 
-def project_to_frames(x_nd, normals_nd, n_rot, n_steps, colors, color_mode='point_id', scale=5.0):
+def project_to_frames(x_nd, normals_nd, n_rot, n_steps, colors):
     """Project Nd point cloud to sequence of 3D frames using datatour.
 
     Args:
@@ -144,7 +145,6 @@ def project_to_frames(x_nd, normals_nd, n_rot, n_steps, colors, color_mode='poin
         n_rot: Number of random rotation axes
         n_steps: Frames per rotation
         colors: Dict of color_mode -> (n_samples, 3) colors, or single array
-        color_mode: Key into colors dict, or 'z_depth' for per-frame coloring
         scale: Scale factor for xyz positions (default 5.0)
 
     Returns:
@@ -154,30 +154,25 @@ def project_to_frames(x_nd, normals_nd, n_rot, n_steps, colors, color_mode='poin
     ds = gen_disp_ds(x_nd, n_smpl_rot=n_steps, n_rot=n_rot, x_v=normals_nd)
 
     # Reconstruct frames
-    return reconstruct_frames(ds, colors, color_mode, scale)
+    return reconstruct_frames(ds, colors)
 
 
-def reconstruct_frames(ds, colors, color_mode='point_id', scale=5.0):
+def reconstruct_frames(ds, colors):
     """Convert datatour output dict to list of (xyz, colors, normals) frames.
 
     Args:
         ds: datatour output dict with keys 't', 'x', 'y', 'z', 'u', 'v', (optionally 'uvz')
         colors: Dict of color_mode -> (n_samples, 3) colors, or single array for backwards compat
-        color_mode: Key into colors dict, or 'z_depth' for per-frame coloring
         scale: Scale factor for xyz positions
 
     Returns:
         List of (xyz, colors, normals) tuples
     """
     # Handle both dict and single array for colors
-    if isinstance(colors, dict):
-        base_colors = colors.get(color_mode, colors.get('point_id', None))
-        if base_colors is None:
-            base_colors = list(colors.values())[0]  # Fallback to first available
-    else:
-        base_colors = colors
+    if not isinstance(colors, dict):
+        colors = {'colors': colors}
 
-    n_samples = len(base_colors)
+    n_samples = len(list(colors.values())[0])
     n_frames = len(ds['t']) // n_samples
 
     # Convert to arrays and reshape to (n_frames, n_samples)
@@ -195,7 +190,7 @@ def reconstruct_frames(ds, colors, color_mode='point_id', scale=5.0):
     for i in range(n_frames):
         # Projected positions (scaled for visibility)
         xyz = np.column_stack([x_all[i], y_all[i], z_all[i]])
-        xyz = xyz * scale
+        xyz = xyz
 
         # Projected normals (normalized to unit length)
         normals = np.column_stack([u_all[i], v_all[i], uvz_all[i]])
@@ -204,10 +199,8 @@ def reconstruct_frames(ds, colors, color_mode='point_id', scale=5.0):
         normals = normals / norms
 
         # Compute colors for this frame
-        if color_mode == 'z_depth':
-            frame_colors = z_depth_colormap(z_all[i])
-        else:
-            frame_colors = base_colors.copy()
+        frame_colors = deepcopy(colors)
+        frame_colors['z_depth'] = z_depth_colormap(z_all[i])
 
         frames.append((xyz.astype(np.float64), frame_colors, normals.astype(np.float64)))
 
@@ -233,8 +226,10 @@ def create_nd_data(num_heads, n_samples, n_dims, base_seed=42, labels=None):
     """
     # Default labels if none provided
     if labels is None:
+        half_map = np.zeros(n_samples, dtype=np.int32)
+        half_map[n_samples // 2:] = 1
         labels = {
-            'point_id': np.arange(n_samples),
+            'half': half_map,
         }
 
     # Generate all color modes
@@ -248,6 +243,7 @@ def create_nd_data(num_heads, n_samples, n_dims, base_seed=42, labels=None):
         'heads': [],
         'labels': labels,
         'colors': colors,  # All pre-computed color modes
+        'token': int(np.random.randint(0, 2**15)),  # Random token for dataset
     }
 
     for head_idx in range(num_heads):
@@ -307,7 +303,7 @@ def load_nd_data(file_path):
 
     # Generate colors if not present (backwards compatibility)
     if 'colors' not in data:
-        labels = data.get('labels', {'point_id': np.arange(data['n_samples'])})
+        labels = None
         data['colors'] = generate_all_colors(data['n_samples'], labels)
 
     return data
@@ -318,7 +314,8 @@ def save_frames(file_path, frames):
 
     Args:
         file_path: Output file path
-        frames: List of (xyz, colors, normals) tuples
+        frames: List of (xyz, colors, normals) tuples.
+            colors is a dict of color_mode -> (n_samples, 3) arrays or single array.
     """
     with open(file_path, 'wb') as f:
         pickle.dump(frames, f)
@@ -334,7 +331,7 @@ def get_available_color_modes(data):
         List of color mode names, always includes 'z_depth'
     """
     modes = list(data.get('colors', {}).keys())
-    if 'z_depth' not in modes:
+    if 'z_depth' not in modes:  # compatibility with both nd-data and frames
         modes.append('z_depth')
     return modes
 
@@ -399,14 +396,16 @@ def normalize_nd_data(x_nd, normals_nd, norm_mode='none'):
     return x_nd, normals_nd
 
 
-def get_frame_filename(head_idx, norm_mode):
+def get_frame_filename(data_fn, token, head_idx, norm_mode):
     """Get frame pickle filename for given head and norm mode.
 
     Args:
+        data_fn: Base data filename
+        token: Data token
         head_idx: Head index
         norm_mode: Normalization mode
 
     Returns:
         Filename string (e.g., 'frames_h0_none.pkl')
     """
-    return f'frames_h{head_idx}_{norm_mode}.pkl'
+    return f'{data_fn}_{token:05d}_frames_h{head_idx}_{norm_mode}.pkl'

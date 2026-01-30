@@ -15,8 +15,11 @@ import time
 import subprocess
 import re
 import math
+from dataclasses import field
+
 import numpy as np
 import zmq
+import pathlib as pl
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QHBoxLayout, QGridLayout, QLabel, QPushButton,
                              QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget,
@@ -78,6 +81,13 @@ class ZMQHostThread(QThread):
     def __init__(self, port=DEFAULT_PORT):
         super().__init__()
         self.port = port
+        self.ip = '127.0.0.1'
+
+        try:
+            self.ip = get_wsl_host_ip()
+        except RuntimeError:
+            pass
+
         self.running = False
         self.context = None
         self.socket = None
@@ -102,7 +112,8 @@ class ZMQHostThread(QThread):
 
         self.socket.setsockopt(zmq.SNDHWM, 0)  # No send high-water mark
         self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
-        self.socket.bind(f"tcp://*:{self.port}")
+
+        self.socket.bind(f"tcp://{self.ip}:{self.port}")
         self.socket.setsockopt(zmq.SNDHWM, 0)  # No send high-water mark
         self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
 
@@ -690,7 +701,7 @@ class MainWindow(QMainWindow):
     def _on_response_received(self, client_id, response):
         """Handle response from client."""
         # Print notable responses
-        if 'frame_count' in response:
+        if 'frame_count' in response:  # response to LOAD_FRAMES_FILE
             print(f"[HOST] Client {client_id}: loaded {response['frame_count']} frames")
             # Setup and render after successful frame load
             if 0 <= client_id < len(self.viewports):
@@ -733,17 +744,19 @@ class MainWindow(QMainWindow):
         self.zmq_thread.send_command(client_id, {'cmd': 'SET_PROJECTION', 'perspective': is_perspective})
 
         # Normals settings
-        show_normals = self.show_normals_checkbox.isChecked()
+        show_normals = self.show_field_checkbox.isChecked()
         self.zmq_thread.send_command(client_id, {'cmd': 'SET_SHOW_NORMALS', 'show': show_normals})
 
-        normal_size = self.normal_size_slider.value() / 100.0
+        normal_size = self.field_scale_slider.value() / 100.0
         self.zmq_thread.send_command(client_id, {'cmd': 'SET_NORMAL_SIZE', 'size': normal_size})
 
-        normal_gray = self.normal_color_slider.value() / 100.0
+        normal_gray = self.field_color_slider.value() / 100.0
         self.zmq_thread.send_command(client_id, {'cmd': 'SET_NORMAL_COLOR', 'gray': normal_gray})
 
-        line_width = self.line_width_slider.value() / 100.0
-        self.zmq_thread.send_command(client_id, {'cmd': 'SET_LINE_WIDTH', 'width': line_width})
+        # Line width
+        line_width_factor = 1. if is_perspective else 10.
+        line_width = self.field_line_width_slider.value() / 100.0
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_LINE_WIDTH', 'width': line_width * line_width_factor})
 
         # Rendering settings
         msaa_text = self.msaa_combo.currentText()
@@ -852,46 +865,46 @@ class MainWindow(QMainWindow):
         tab1_layout.addWidget(pc_group)
 
         # Normals
-        normals_group = QGroupBox("Normals")
-        normals_layout = QVBoxLayout()
-        normals_group.setLayout(normals_layout)
+        field_group = QGroupBox("Vector Field")
+        field_layout = QVBoxLayout()
+        field_group.setLayout(field_layout)
 
-        self.show_normals_checkbox = QCheckBox("Show Normals")
-        self.show_normals_checkbox.setChecked(False)
-        self.show_normals_checkbox.stateChanged.connect(self._on_show_normals_changed)
-        normals_layout.addWidget(self.show_normals_checkbox)
+        self.show_field_checkbox = QCheckBox("Show Field")
+        self.show_field_checkbox.setChecked(False)
+        self.show_field_checkbox.stateChanged.connect(self._on_show_field_changed)
+        field_layout.addWidget(self.show_field_checkbox)
 
-        normals_layout.addWidget(QLabel("Normal Size:"))
-        self.normal_size_slider = QSlider(Qt.Orientation.Horizontal)
-        self.normal_size_slider.setRange(1, 200)  # 0.01x to 2.0x (value/100)
-        self.normal_size_slider.setValue(10)  # 0.1x default
-        self.normal_size_slider.valueChanged.connect(self._on_normal_size_changed)
-        normals_layout.addWidget(self.normal_size_slider)
+        field_layout.addWidget(QLabel("Field Scale:"))
+        self.field_scale_slider = QSlider(Qt.Orientation.Horizontal)
+        self.field_scale_slider.setRange(1, 200)  # 0.01x to 2.0x (value/100)
+        self.field_scale_slider.setValue(10)  # 0.1x default
+        self.field_scale_slider.valueChanged.connect(self._on_field_scale_changed)
+        field_layout.addWidget(self.field_scale_slider)
 
-        self.normal_size_label = QLabel("0.10x")
-        normals_layout.addWidget(self.normal_size_label)
+        self.field_scale_label = QLabel("0.10x")
+        field_layout.addWidget(self.field_scale_label)
 
-        normals_layout.addWidget(QLabel("Normal Color (gray):"))
-        self.normal_color_slider = QSlider(Qt.Orientation.Horizontal)
-        self.normal_color_slider.setRange(0, 100)  # 0.0 to 1.0
-        self.normal_color_slider.setValue(80)  # Light gray default
-        self.normal_color_slider.valueChanged.connect(self._on_normal_color_changed)
-        normals_layout.addWidget(self.normal_color_slider)
+        field_layout.addWidget(QLabel("Field Color (gray):"))
+        self.field_color_slider = QSlider(Qt.Orientation.Horizontal)
+        self.field_color_slider.setRange(0, 100)  # 0.0 to 1.0
+        self.field_color_slider.setValue(80)  # Light gray default
+        self.field_color_slider.valueChanged.connect(self._on_field_color_changed)
+        field_layout.addWidget(self.field_color_slider)
 
-        self.normal_color_label = QLabel("0.80")
-        normals_layout.addWidget(self.normal_color_label)
+        self.field_color_label = QLabel("0.80")
+        field_layout.addWidget(self.field_color_label)
 
-        normals_layout.addWidget(QLabel("Line Width:"))
-        self.line_width_slider = QSlider(Qt.Orientation.Horizontal)
-        self.line_width_slider.setRange(5, 500)  # 0.05 to 5.0 (value/100)
-        self.line_width_slider.setValue(50)  # 0.5 default
-        self.line_width_slider.valueChanged.connect(self._on_line_width_changed)
-        normals_layout.addWidget(self.line_width_slider)
+        field_layout.addWidget(QLabel("Field Line Width:"))
+        self.field_line_width_slider = QSlider(Qt.Orientation.Horizontal)
+        self.field_line_width_slider.setRange(5, 500)  # 0.05 to 5.0 (value/100)
+        self.field_line_width_slider.setValue(50)  # 0.5 default
+        self.field_line_width_slider.valueChanged.connect(self._on_field_line_width_changed)
+        field_layout.addWidget(self.field_line_width_slider)
 
-        self.line_width_label = QLabel("0.50")
-        normals_layout.addWidget(self.line_width_label)
+        self.field_line_width_label = QLabel("0.50")
+        field_layout.addWidget(self.field_line_width_label)
 
-        tab1_layout.addWidget(normals_group)
+        tab1_layout.addWidget(field_group)
 
         # Animation Controls
         anim_group = QGroupBox("Animation")
@@ -1188,34 +1201,36 @@ class MainWindow(QMainWindow):
         self.zmq_thread.send_to_all({'cmd': 'SET_PROJECTION', 'perspective': is_perspective})
         self._render_all()
 
-    def _on_show_normals_changed(self, state):
+    def _on_show_field_changed(self, state):
         """Handle show normals checkbox."""
         show = (state == Qt.CheckState.Checked.value)
         self.zmq_thread.send_to_all({'cmd': 'SET_SHOW_NORMALS', 'show': show})
         self._render_all()
 
-    def _on_normal_size_changed(self, value):
+    def _on_field_scale_changed(self, value):
         """Handle normal size slider change."""
         # Slider range 1-200 maps to 0.01x-2.0x
         size = value / 100.0
-        self.normal_size_label.setText(f"{size:.2f}x")
+        self.field_scale_label.setText(f"{size:.2f}x")
         self.zmq_thread.send_to_all({'cmd': 'SET_NORMAL_SIZE', 'size': size})
         self._render_all()
 
-    def _on_normal_color_changed(self, value):
+    def _on_field_color_changed(self, value):
         """Handle normal color slider change."""
         # Slider range 0-100 maps to 0.0-1.0 grayscale
         gray = value / 100.0
-        self.normal_color_label.setText(f"{gray:.2f}")
+        self.field_color_label.setText(f"{gray:.2f}")
         self.zmq_thread.send_to_all({'cmd': 'SET_NORMAL_COLOR', 'gray': gray})
         self._render_all()
 
-    def _on_line_width_changed(self, value):
+    def _on_field_line_width_changed(self, value):
         """Handle line width slider change."""
         # Slider range 5-500 maps to 0.05-5.0
+        is_perspective = self.perspective_checkbox.isChecked()
+        line_width_factor = 1. if is_perspective else 10.
         width = value / 100.0
-        self.line_width_label.setText(f"{width:.2f}")
-        self.zmq_thread.send_to_all({'cmd': 'SET_LINE_WIDTH', 'width': width})
+        self.field_line_width_label.setText(f"{width:.2f}")
+        self.zmq_thread.send_to_all({'cmd': 'SET_LINE_WIDTH', 'width': width * line_width_factor})
         self._render_all()
 
     def _on_rendering_changed(self, _=None):
@@ -1420,10 +1435,12 @@ class MainWindow(QMainWindow):
         # Rebuild clients/viewports if count changed
         self._rebuild_clients(num_heads)
 
+        self._build_frames()
+
         # Wait for clients to connect
         if len(self.zmq_thread.clients) < num_heads:
             print(f"[HOST] Waiting for {num_heads} clients to connect...")
-            for i in range(1800):  # Wait up to 3 minutes
+            for i in range(6000):  # Wait up to 10 minutes
                 QApplication.processEvents()
                 time.sleep(0.1)
                 if len(self.zmq_thread.clients) >= num_heads:
@@ -1433,9 +1450,9 @@ class MainWindow(QMainWindow):
             print(f"[HOST] {len(self.zmq_thread.clients)} clients connected")
 
         # Project and send frames
-        self._rebuild_frames()
+        self._load_norm_frames()
 
-    def _rebuild_frames(self):
+    def _build_frames(self):
         """Rebuild ALL norm projections from loaded data with current color settings.
 
         Generates one projection file per (head, norm_mode) combination.
@@ -1457,10 +1474,9 @@ class MainWindow(QMainWindow):
         n_rot = int(self.n_rot_input.text() or "5")
         n_steps = int(self.n_steps_input.text() or "60")
         num_frames = n_rot * n_steps
-        color_mode = self.color_mode_combo.currentText()
 
         all_norms = nd_data.get_available_norms()
-        print(f"[HOST] Rebuilding frames for all norms: {num_heads} heads, color={color_mode}, norms={all_norms}")
+        print(f"[HOST] Building frames for all norms: {num_heads} heads, norms={all_norms}")
 
         script_dir = os.path.dirname(os.path.abspath(__file__))
         temp_dir = os.path.join(script_dir, 'temp')
@@ -1474,18 +1490,27 @@ class MainWindow(QMainWindow):
 
             # Generate projection for each norm type
             for norm_mode in all_norms:
+                dfn = pl.Path(self.current_data_path).stem
+                token = self.loaded_data.get('token', 0)
+                filename = nd_data.get_frame_filename(dfn, token, head_idx, norm_mode)
+                pickle_path = os.path.join(temp_dir, filename)
+                relative_path = f'temp/{filename}'
+                if pl.Path(pickle_path).is_file():
+                    print(f"[HOST] Skipping existing file for head {head_idx}"
+                          f" norm={norm_mode}: {relative_path}")
+                    continue  # Skip existing
+
                 # Normalize Nd data BEFORE projection (points get offset+scale, normals get scale only)
                 x_nd_norm, normals_nd_norm = nd_data.normalize_nd_data(x_nd, normals_nd, norm_mode)
 
                 # Project normalized Nd -> 3D frames
                 print(f"[HOST] Projecting head {head_idx} with norm={norm_mode}...")
                 frames = nd_data.project_to_frames(x_nd_norm, normals_nd_norm, n_rot, n_steps,
-                                                   colors_dict, color_mode)
+                                                   colors_dict)
 
                 # Write to norm-specific pickle file
-                filename = nd_data.get_frame_filename(head_idx, norm_mode)
-                pickle_path = os.path.join(temp_dir, filename)
-                relative_path = f'temp/{filename}'
+
+
 
                 nd_data.save_frames(pickle_path, frames)
                 print(f"[HOST] Saved {relative_path}")
@@ -1496,7 +1521,6 @@ class MainWindow(QMainWindow):
         self.array_slider.setValue(0)
 
         # Load currently selected norm
-        self._load_norm_frames()
         print(f"[HOST] Generated {len(all_norms)} projections × {num_heads} heads = {len(all_norms) * num_heads} files")
 
     def _load_norm_frames(self):
@@ -1509,8 +1533,10 @@ class MainWindow(QMainWindow):
 
         print(f"[HOST] Loading norm={norm_mode} for {num_heads} heads")
 
+        dfn = pl.Path(self.current_data_path).stem
         for head_idx in range(num_heads):
-            filename = nd_data.get_frame_filename(head_idx, norm_mode)
+            token = self.loaded_data.get('token', 0)
+            filename = nd_data.get_frame_filename(dfn, token, head_idx, norm_mode)
             relative_path = f'temp/{filename}'
             self.zmq_thread.send_command(head_idx, {'cmd': 'LOAD_FRAMES_FILE', 'path': relative_path})
 
@@ -1519,8 +1545,10 @@ class MainWindow(QMainWindow):
 
     def _on_color_mode_changed(self):
         """Handle color mode change - rebuild all projections."""
-        if self.loaded_data is not None:
-            self._rebuild_frames()
+        color_mode = self.color_mode_combo.currentText()
+        self.zmq_thread.send_to_all({'cmd': 'SET_COLOR_MODE',
+                                     'color_mode': color_mode})
+        self._render_all()
 
     def _on_norm_mode_changed(self):
         """Handle normalization mode change - just load different files."""
