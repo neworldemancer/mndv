@@ -3,11 +3,6 @@ NDV Display is built as a Qt ZMQ Host for Open3D based Render Clients.
 
 Acts as ZMQ ROUTER server on port 5555.
 Spawns WSL client processes and manages dynamic viewport grid.
-
-v3.7.qt_zmq - Host mode (spawns and manages clients)
-- Dynamic grid layout based on number of heads
-- Auto-detect WSL host IP from ipconfig
-- Multi-head data generation with distinct colors per head
 """
 
 import sys
@@ -29,7 +24,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage, QIntValidator
 
-import mndv_3_7_data as nd_data
+import mndv_data as nd_data
 
 
 def setup_logger():
@@ -653,7 +648,7 @@ class MainWindow(QMainWindow):
             cmd = [
                 "wsl",
                 "bash",
-                f"{WSL_SCRIPT_PATH}/mndv_3.7_cli_starter.sh",
+                f"{WSL_SCRIPT_PATH}/mndv_cli_starter.sh",
                 str(i), str(self.initial_width), str(self.initial_height),
                 self.wsl_host_ip,
             ]

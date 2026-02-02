@@ -1,5 +1,5 @@
 """
-Data generation and I/O utilities for NDV Display v3.7.
+Data generation and I/O utilities for MNDV Display.
 
 This module handles:
 - Nd point cloud generation
@@ -298,7 +298,7 @@ def save_nd_data(file_path, data):
 
     Args:
         file_path: Output file path
-        data: Data dict in v3.7 format
+        data: Data dict in v3.7+ format
     """
     with open(file_path, 'wb') as f:
         pickle.dump(data, f)
@@ -311,7 +311,7 @@ def load_nd_data(file_path):
         file_path: Input file path
 
     Returns:
-        Data dict (validates v3.7 format)
+        Data dict (validates v3.7+ format)
 
     Raises:
         ValueError: If file has no head data

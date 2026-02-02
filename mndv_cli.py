@@ -9,7 +9,6 @@ Usage (in WSL):
     uv run python mndv_cli.py --id 0 [--host <host_ipv4>] --port <port> --width <width> --height <height>]
     popd
 
-v3.7 - Client mode (connects to Qt host)
 """
 
 import sys

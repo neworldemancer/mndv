@@ -102,10 +102,10 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
 - Save/Load Nd data files (pickle format)
 - UI tabs: Display, View, Data
 - Files:
-  - `mndv_3.7.py` - Windows Qt host with datatour integration
-  - `mndv_3_7_data.py` - Data generation and I/O module
-  - `mndv_3.7_cli.py` - WSL render client (unchanged from v3.6.1)
-  - `mndv_3.7_cli_starter.sh` - Helper script to launch WSL clients
+  - `mndv.py` - Windows Qt host with datatour integration
+  - `mndv_data.py` - Data generation and I/O module
+  - `mndv_cli.py` - WSL render client
+  - `mndv_cli_starter.sh` - Helper script to launch WSL clients
 
 ## Architecture
 
@@ -219,21 +219,16 @@ mndv.py                  # Qt host with ZMQ server (release)
 mndv_cli.py              # WSL render client (release)
 mndv_cli_starter.sh      # Helper script to launch WSL client
 
-# v3.7 Development
-mndv_3.7.py              # Qt host with datatour integration
-mndv_3_7_data.py         # Data generation and I/O module
-mndv_3.7_cli.py          # WSL render client (same as v3.6.1)
-mndv_3.7_cli_starter.sh  # Helper script to launch WSL clients
-
-# Legacy/Reference
-vis_v3.4.py              # Working single-window reference
-vis_v3.5.*.py            # Dead branch (multiport investigation)
-vis_v3.6.test_*.py       # Test/development versions
+# v3.7 Release
+mndv.py              # Qt host with datatour integration
+mndv_data.py         # Data generation and I/O module
+mndv_cli.py          # WSL render client (same as v3.6.1)
+mndv_cli_starter.sh  # Helper script to launch WSL clients
 
 # Runtime
 temp/frames_h*.pkl       # v3.6: Frame data per head
 temp/frames_h*_*.pkl     # v3.7: Frame data per head and norm mode
-log_cl_*.log             # Client logs for debugging
+logs/log_cl_*.log        # Client & server logs for debugging
 ```
 
 ## Architecture Decisions
