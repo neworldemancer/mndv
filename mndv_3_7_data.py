@@ -376,7 +376,9 @@ def get_available_norms():
     Returns:
         List of normalization mode names
     """
-    return ['none', 'center', 'std', 'sphere', 'cube']
+    #return ['none', 'center', 'std', 'sphere', 'cube']
+    # enable only meaningful options for now
+    return ['center', 'cube']
 
 
 def normalize_nd_data(x_nd:np.ndarray, f_nd:np.ndarray|None, norm_mode='none'):

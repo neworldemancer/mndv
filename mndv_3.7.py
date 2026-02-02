@@ -100,6 +100,11 @@ POINT_SIZE_SLIDER_MIN = 1
 POINT_SIZE_SLIDER_MAX = 300
 POINT_SIZE_SLIDER_DEFAULT = 20  # Represents 1.0x multiplier
 
+# Field visualization slider ranges (value/100 for actual value)
+FIELD_SCALE_MIN, FIELD_SCALE_MAX, FIELD_SCALE_DEFAULT = 1, 200, 10  # 0.01x to 2.0x, default 0.1x
+FIELD_COLOR_MIN, FIELD_COLOR_MAX, FIELD_COLOR_DEFAULT = 0, 100, 80  # 0.0 to 1.0, default 0.8
+FIELD_WIDTH_MIN, FIELD_WIDTH_MAX, FIELD_WIDTH_DEFAULT = 5, 500, 50  # 0.05 to 5.0, default 0.5
+
 
 class ZMQHostThread(QThread):
     """Thread for ZMQ ROUTER server."""
@@ -138,10 +143,7 @@ class ZMQHostThread(QThread):
 
         self.socket.setsockopt(zmq.SNDHWM, 0)  # No send high-water mark
         self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
-
         self.socket.bind(f"tcp://{self.ip}:{self.port}")
-        self.socket.setsockopt(zmq.SNDHWM, 0)  # No send high-water mark
-        self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
 
         log.info(f" ZMQ ROUTER listening on port {self.port}")
 
@@ -752,9 +754,13 @@ class MainWindow(QMainWindow):
         self.zmq_thread.send_command(client_id, {'cmd': 'SET_FIELD_LINE_WIDTH', 'width': line_width * line_width_factor})
 
         # Rendering settings
+        self.zmq_thread.send_command(client_id, self._build_rendering_cmd())
+
+    def _build_rendering_cmd(self):
+        """Build SET_RENDERING command from current UI state."""
         msaa_text = self.msaa_combo.currentText()
         msaa = int(msaa_text.split()[0])
-        self.zmq_thread.send_command(client_id, {
+        return {
             'cmd': 'SET_RENDERING',
             'msaa': msaa,
             'antialiasing': self.aa_checkbox.isChecked(),
@@ -764,7 +770,7 @@ class MainWindow(QMainWindow):
             'post_processing': self.postproc_checkbox.isChecked(),
             'shadowing': self.shadow_checkbox.isChecked(),
             'shadow_type': self.shadow_type_combo.currentText()
-        })
+        }
 
     def _create_control_panel(self):
         """Create control panel with tabs."""
@@ -839,7 +845,7 @@ class MainWindow(QMainWindow):
         norm_row.addWidget(QLabel("Norm:"))
         self.norm_mode_combo = QComboBox()
         self.norm_mode_combo.addItems(nd_data.get_available_norms())
-        self.norm_mode_combo.setCurrentText('none')
+        self.norm_mode_combo.setCurrentText('cube')
         self.norm_mode_combo.currentIndexChanged.connect(self._on_norm_mode_changed)
         norm_row.addWidget(self.norm_mode_combo)
         norm_row.addStretch()
@@ -869,32 +875,32 @@ class MainWindow(QMainWindow):
 
         field_layout.addWidget(QLabel("Field Scale:"))
         self.field_scale_slider = QSlider(Qt.Orientation.Horizontal)
-        self.field_scale_slider.setRange(1, 200)  # 0.01x to 2.0x (value/100)
-        self.field_scale_slider.setValue(10)  # 0.1x default
+        self.field_scale_slider.setRange(FIELD_SCALE_MIN, FIELD_SCALE_MAX)
+        self.field_scale_slider.setValue(FIELD_SCALE_DEFAULT)
         self.field_scale_slider.valueChanged.connect(self._on_field_scale_changed)
         field_layout.addWidget(self.field_scale_slider)
 
-        self.field_scale_label = QLabel("0.10x")
+        self.field_scale_label = QLabel(f"{FIELD_SCALE_DEFAULT / 100:.2f}x")
         field_layout.addWidget(self.field_scale_label)
 
         field_layout.addWidget(QLabel("Field Color (gray):"))
         self.field_color_slider = QSlider(Qt.Orientation.Horizontal)
-        self.field_color_slider.setRange(0, 100)  # 0.0 to 1.0
-        self.field_color_slider.setValue(80)  # Light gray default
+        self.field_color_slider.setRange(FIELD_COLOR_MIN, FIELD_COLOR_MAX)
+        self.field_color_slider.setValue(FIELD_COLOR_DEFAULT)
         self.field_color_slider.valueChanged.connect(self._on_field_color_changed)
         field_layout.addWidget(self.field_color_slider)
 
-        self.field_color_label = QLabel("0.80")
+        self.field_color_label = QLabel(f"{FIELD_COLOR_DEFAULT / 100:.2f}")
         field_layout.addWidget(self.field_color_label)
 
         field_layout.addWidget(QLabel("Field Line Width:"))
         self.field_line_width_slider = QSlider(Qt.Orientation.Horizontal)
-        self.field_line_width_slider.setRange(5, 500)  # 0.05 to 5.0 (value/100)
-        self.field_line_width_slider.setValue(50)  # 0.5 default
+        self.field_line_width_slider.setRange(FIELD_WIDTH_MIN, FIELD_WIDTH_MAX)
+        self.field_line_width_slider.setValue(FIELD_WIDTH_DEFAULT)
         self.field_line_width_slider.valueChanged.connect(self._on_field_line_width_changed)
         field_layout.addWidget(self.field_line_width_slider)
 
-        self.field_line_width_label = QLabel("0.50")
+        self.field_line_width_label = QLabel(f"{FIELD_WIDTH_DEFAULT / 100:.2f}")
         field_layout.addWidget(self.field_line_width_label)
 
         tab1_layout.addWidget(field_group)
@@ -1242,22 +1248,8 @@ class MainWindow(QMainWindow):
         shadow_enabled = self.shadow_checkbox.isChecked()
         self.shadow_type_combo.setEnabled(shadow_enabled)
 
-        # Get MSAA value from combo
-        msaa_text = self.msaa_combo.currentText()
-        msaa = int(msaa_text.split()[0])  # "1 (Off)" -> 1, "2" -> 2, etc.
-
         # Send all rendering settings to clients
-        self.zmq_thread.send_to_all({
-            'cmd': 'SET_RENDERING',
-            'msaa': msaa,
-            'antialiasing': aa_enabled,
-            'aa_temporal': self.aa_temporal_checkbox.isChecked(),
-            'ambient_occlusion': ao_enabled,
-            'ao_ssct': self.ao_ssct_checkbox.isChecked(),
-            'post_processing': self.postproc_checkbox.isChecked(),
-            'shadowing': shadow_enabled,
-            'shadow_type': self.shadow_type_combo.currentText()
-        })
+        self.zmq_thread.send_to_all(self._build_rendering_cmd())
         self._render_all()
 
     def _on_auto_play_changed(self, state):

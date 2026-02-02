@@ -11,7 +11,7 @@ Point cloud visualizer for native-dimensional scatter plot data using PyQt6 GUI 
 | v3.4    | Working reference | Single window, single Open3D instance                                      |
 | v3.5    | Dead branch | Multiport investigation (abandoned)                                        |
 | v3.6    | **Release** | Multi-viewport via ZMQ + WSL remote rendering                              |
-| v3.6.1  | Stable | NDV Display - dynamic heads, auto WSL IP, rendering options                |
+| v3.6.1  | **Release** | NDV Display - dynamic heads, auto WSL IP, rendering options                |
 | v3.7    | **Release** | N-dimensional visualization via datatour projections, data I/O             |
 
 ## Data Format (v3.7)
@@ -65,7 +65,8 @@ save_nd_data('my_data.pkl', data)
 ```
 
 Then set the desired number of Nd rorartions (Rots, 3-10 is a good starting point) 
-and steps (60-360, higher number gives smother rotation and larger files),
+and steps (60-360, higher number gives smother rotation, but takes longer to build and 
+produces larger files),
 then load your 'my_data.pkl' data in NDV Display via the "Load" button.
 
 ### Color Modes
@@ -86,11 +87,15 @@ Applied to Nd data before datatour projection. Points get offset+scale, vectors 
 
 | Mode | Description |
 |------|-------------|
-| `none` | No normalization (raw positions) |
 | `center` | Center around mean (no scaling) |
+| `cube` | Scale each dimension to [-1, 1] independently |
+
+[
 | `std` | Center and scale by standard deviation |
 | `sphere` | Center and scale to fit unit sphere |
-| `cube` | Scale each dimension to [-1, 1] independently |
+| `none` | No normalization (raw positions) |
+]: # 
+
 
 ### Frame Files
 

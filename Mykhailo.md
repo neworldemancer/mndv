@@ -67,3 +67,11 @@ If yes, the rest is implementation details.
 ---
 
 *This document exists so any intelligence I work with can understand how to collaborate with me effectively. It's a mirror to CLAUDE.md - fair is fair.*
+
+## Cheat-sheet
+
+tag -a v3.7 -m "Release v3.7"
+
+git remote add origin git@github.com:neworldemancer/mndv.git
+git branch -M main
+git push -u origin main

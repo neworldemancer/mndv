@@ -56,7 +56,7 @@ Applied to Nd data BEFORE datatour projection. Points get offset+scale, normals 
 * +Final testing of all features
 * +[WIP2]Review and finalize documentation - make it reflect new command set, data structure, etc (CLAUDE)
 * +[WIP3] find unused code and remove it (CLAUDE)
-* [WIP4] list what can be simplified, refactor one by one (CLAUDE) after discussing if it's worth/needed with lead dev (Mykhailo)
+* +[WIP4] list what can be simplified, refactor one by one (CLAUDE) after discussing if it's worth/needed with lead dev (Mykhailo)
 * [WIP5] rename files to mndv_*.py (without version in name)
 * +[WIP1] make clear description of nd data format in readme/interface for saving external data for saving real nd datasets by a third party
 
