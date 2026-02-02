@@ -45,10 +45,6 @@ def get_wsl_host_ip():
             in_wsl_section = True
             continue
 
-        # Empty line ends section
-        if in_wsl_section and line.strip() == '':
-            pass
-
         # Look for IPv4 in WSL section
         if in_wsl_section and 'IPv4 Address' in line:
             # Extract IP: "   IPv4 Address. . . . . . . . . . . : 172.19.208.1"
@@ -100,11 +96,6 @@ class ZMQHostThread(QThread):
         self.total_sent = 0
         self.total_received = 0
         self._last_log_time = 0
-
-        # In-flight tracking for debugging (load shedding disabled - render gating handles backpressure)
-        self._in_flight_history = []  # Last N total in_flight values
-        self._in_flight_history_max = 10
-        self._in_flight_threshold = 15  # For stats display only
 
     def run(self):
         """Run ZMQ server loop."""
@@ -193,15 +184,6 @@ class ZMQHostThread(QThread):
         if client_id >= 0:
             self.in_flight[client_id] = self.in_flight.get(client_id, 0) + 1
 
-    def _update_load_shedding(self):
-        """Update in-flight stats for debugging (load shedding disabled - handled by render gating)."""
-        total_in_flight = sum(self.in_flight.values())
-
-        # Track history for debugging stats
-        self._in_flight_history.append(total_in_flight)
-        if len(self._in_flight_history) > self._in_flight_history_max:
-            self._in_flight_history.pop(0)
-
     def _log_queue_stats(self):
         """Log queue statistics."""
         total_in_flight = sum(self.in_flight.values())
@@ -210,9 +192,6 @@ class ZMQHostThread(QThread):
 
     def send_command(self, client_id, cmd):
         """Queue command for client."""
-        # Update stats for debugging
-        self._update_load_shedding()
-
         # Find identity for client_id
         identity = None
         for ident, cid in self.clients.items():
@@ -322,7 +301,6 @@ class ViewportWidget(QLabel):
 
     def set_image(self, img_bytes, shape, render_ms):
         """Set image from bytes."""
-        was_pending = self._render_pending
         self._render_in_flight = False  # Render complete
 
         # If we had pending requests while waiting, trigger catch-up
@@ -1591,8 +1569,5 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    finally:
-        pass
+    main()
 

@@ -189,9 +189,8 @@ def reconstruct_frames(ds, colors):
 
     frames = []
     for i in range(n_frames):
-        # Projected positions (scaled for visibility)
+        # Projected positions
         xyz = np.column_stack([x_all[i], y_all[i], z_all[i]])
-        xyz = xyz
 
         # Projected normals (normalized to unit length)
         normals = np.column_stack([u_all[i], v_all[i], uvz_all[i]])

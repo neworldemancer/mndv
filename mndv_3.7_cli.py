@@ -101,19 +101,14 @@ class Open3DRenderClient:
         self._render_times = []  # Last N render times in ms
         self._render_times_max = 10
         self._last_render_time = 0  # time.perf_counter() of last render
-        self._render_skips = 0
         self._render_total = 0
 
         # Camera is deferred - stored but not applied until render
         self._camera_dirty = False
 
-        # queue monitoring
+        # Queue monitoring
         self._recv_intervals_max = 20
         self._recv_intervals = []  # recent recv intervals in ms
-        self._estimated_queue = 0  # estimated pending messages
-        self._queue_history_max = 30
-        self._queue_history = []  # history of estimated queue lengths
-        self._drops_count = 0  # number of dropped commands
         self._total_handled = 0  # total commands handled
 
         self._initialize_renderer()
@@ -276,10 +271,6 @@ class Open3DRenderClient:
             if colors is not None:
                 if isinstance(colors, dict):
                     selected_colors = colors.get(self.color_mode, None)
-                    # if selected_colors is not None:
-                    #     col_sh = selected_colors.shape if selected_colors is not None else 'None'
-                    #     self.log.info(f"Using color mode '{self.color_mode}'"
-                    #                   f" with colors shape: {col_sh}")
                 else:
                     self.log.warning(f"Colors provided as array, ignoring color_mode '{self.color_mode}'. type={type(colors)}")
                     selected_colors = colors
@@ -315,8 +306,7 @@ class Open3DRenderClient:
         if azimuth is not None:
             self.camera_azimuth = float(azimuth)
         if elevation is not None:
-            #self.camera_elevation = float(np.clip(elevation, -89, 89))
-            # instead bring elevation to [-180..180) range by wrapping:
+            # Clip elevation to avoid gimbal lock at poles
             elev = float(elevation)
             elev = np.clip(elev, -89.999, 89.999)
             self.camera_elevation = elev
@@ -591,7 +581,6 @@ class Open3DRenderClient:
             # compare nomal eps: is eps < delta - then
             eps = random.normalvariate(0, 1)  # Standard normal
             if eps > delta:
-                self._render_skips += 1
                 img, cached_ms = self._cached_render
                 return img, 0.0, True  # Return cached
 
@@ -642,12 +631,8 @@ class Open3DRenderClient:
         msg_dict['client_id'] = self.client_id
         self.socket.send_json(msg_dict)
 
-    def _handle_command(self, request, queue_len=0):
-        """Handle a command from host.
-
-        Implements adaptive load shedding: when queue is overloaded,
-        expensive Open3D calls (SET_CAMERA, RENDER) may be skipped.
-        """
+    def _handle_command(self, request):
+        """Handle a command from host."""
         cmd = request.get('cmd', '').upper()
         response = {'ok': False, 'client_id': self.client_id}
         self._total_handled += 1
@@ -846,14 +831,14 @@ class Open3DRenderClient:
                     interval_ms = (recv_time - self._last_recv_time) * 1000
                     self._last_recv_time = recv_time
 
-                    response = self._handle_command(message, self._estimated_queue)
+                    response = self._handle_command(message)
                     self._send(response)
                     self.total_sent += 1
 
                     # Log queue stats periodically (every 2 seconds)
                     now = time.time()
                     if now - self._last_log_time >= 2.0:
-                        self._log_queue_stats(self._estimated_queue)
+                        self._log_queue_stats()
                         self._last_log_time = now
 
                     if response.get('quit'):
@@ -866,11 +851,6 @@ class Open3DRenderClient:
                     if len(self._recv_intervals) > self._recv_intervals_max:
                         self._recv_intervals.pop(0)
 
-                    # Estimate queue: if avg interval < 10ms, queue is growing
-                    avg_interval = sum(self._recv_intervals) / len(self._recv_intervals) if self._recv_intervals else 100
-                    self._estimated_queue = 0
-                    self._update_queue_history(self._estimated_queue)
-
             except KeyboardInterrupt:
                 self.log.info("Interrupted")
                 break
@@ -881,43 +861,10 @@ class Open3DRenderClient:
         self.shutdown()
 
 
-    def _update_queue_history(self, queue_len):
-        """Update queue length history for adaptive load shedding."""
-        self._queue_history.append(queue_len)
-        if len(self._queue_history) > self._queue_history_max:
-            self._queue_history.pop(0)
-
-    def _is_queue_growing(self):
-        """Check if queue is growing (not reducing)."""
-        if len(self._queue_history) < 3:
-            return False
-        # Compare recent avg vs older avg
-        mid = len(self._queue_history) // 2
-        old_avg = sum(self._queue_history[:mid]) / mid if mid > 0 else 0
-        new_avg = sum(self._queue_history[mid:]) / (len(self._queue_history) - mid)
-        return new_avg - old_avg # speed of growing or stable
-
-    def _should_drop_command(self, queue_len):
-        """Determine if we should drop expensive Open3D calls.
-
-        Returns True with probability based on queue length.
-        Drop probability: 0 if queue < 20, increases linearly up to 0.9 at queue >= 50
-        """
-
-        if queue_len < 20:
-            return False
-
-        queue_grow_rate = self._is_queue_growing()
-
-        # Drop probability: (queue_len - 20) / 30, capped at 0.9
-        drop_prob = min(0.9, (queue_len - 20) / 30.0*queue_grow_rate)
-        return random.random() < drop_prob
-
-    def _log_queue_stats(self, pending_msgs):
+    def _log_queue_stats(self):
         """Log queue statistics."""
         cmd_summary = ", ".join(f"{k}:{v}" for k, v in sorted(self._cmd_counts.items()))
-        drop_rate = (self._drops_count / self._total_handled * 100) if self._total_handled > 0 else 0
-        self.log.info(f"[CLI-Q] recv={self.total_received} sent={self.total_sent} pending~={pending_msgs} drops={self._drops_count}({drop_rate:.1f}%) cmds=[{cmd_summary}]")
+        self.log.info(f"[CLI-Q] recv={self.total_received} sent={self.total_sent} cmds=[{cmd_summary}]")
 
     def shutdown(self):
         """Clean shutdown."""

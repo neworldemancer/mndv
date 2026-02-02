@@ -46,7 +46,7 @@ v3.7 accepts N-dimensional point clouds and projects them into animated 3D frame
 ### Creating Your Own Data
 
 ```python
-from mndv_3_7_data import create_nd_data, save_nd_data
+from mndv_data import create_nd_data, save_nd_data
 import numpy as np
 
 # Your Nd data - e.g., embeddings, UMAP coordinates, attention weights
@@ -176,14 +176,16 @@ python mndv.py
 | `SET_PROJECTION` | Toggle perspective/orthographic |
 | `SET_BACKGROUND` | Set background RGB |
 | `SET_POINT_SIZE` | Set point size |
-| `SET_SHOW_NORMALS` | Toggle normal vector display |
-| `SET_NORMAL_SIZE` | Set normal line length |
-| `SET_NORMAL_COLOR` | Set normal line color (grayscale) |
-| `SET_LINE_WIDTH` | Set normal line width (0.05-5.0) |
+| `SET_COLOR_MODE` | Switch color mode (v3.7) |
+| `SET_SHOW_FIELD` | Toggle vector field display |
+| `SET_FIELD_SCALE` | Set field vector line length |
+| `SET_FIELD_COLOR` | Set field vector line color (grayscale) |
+| `SET_FIELD_LINE_WIDTH` | Set field vector line width |
 | `SET_RENDERING` | Configure MSAA, AA, AO, post-processing, shadows |
 | `QUERY_POINT` | Query point index at (x,y) via ID map render |
 | `RESIZE` | Resize render buffer |
 | `RENDER` | Request rendered image |
+| `PING` | Health check |
 | `QUIT` | Shutdown client |
 
 ### Known Issues
@@ -261,4 +263,4 @@ This project is developed through collaborative programming where both parties c
 - Clean module extraction and separation of concerns
 - Iterative debugging through rapid test-fix cycles
 
-*This framework was established during v3.7 development (Jan 2026) through reflection on what makes cross-intelligence collaboration actually work.*
+*This framework was established during v3.7 development (Feb 2026) through reflection on what makes cross-intelligence collaboration actually work.*
