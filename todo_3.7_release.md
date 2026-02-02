@@ -47,9 +47,8 @@ Applied to Nd data BEFORE datatour projection. Points get offset+scale, normals 
 ## Architecture
 
 ### Frame Files
- ToDo: fill updated from code:
-- Pattern:   
-- Example: 
+- **Pattern:** `{data_name}_{token:05d}_frames_h{head_idx}_{norm_mode}.pkl`
+- **Example:** `mydata_00042_frames_h0_sphere.pkl`
 - Pre-generated for all normalization modes upon data load
 
 
@@ -59,7 +58,7 @@ Applied to Nd data BEFORE datatour projection. Points get offset+scale, normals 
 * [WIP3] find unused code and remove it (CLAUDE)
 * [WIP4] list what can be simplified, refactor one by one (CLAUDE) after discussing if it's worth/needed with lead dev (Mykhailo)
 * [WIP5] rename files to mndv_*.py (without version in name)
-* [WIP1] make clear description of nd data format in readme/interface for saving external data for saving real nd datasets by a third party
+* +[WIP1] make clear description of nd data format in readme/interface for saving external data for saving real nd datasets by a third party
 
 ## ToDo for v3.7.1 Release < -- after 3.7 is out - keep in this file for now
 * Patch for any bugs found in 3.7
