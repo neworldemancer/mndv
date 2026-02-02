@@ -1,7 +1,7 @@
 # IDE
 .idea/
 temp/
-**/*.log
+logs/
 
 # Python
 __pycache__/

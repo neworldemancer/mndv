@@ -11,13 +11,13 @@ v3.7.qt_zmq - Host mode (spawns and manages clients)
 """
 
 import sys
-import os
 import time
 import subprocess
 import re
 import math
 import json
 import argparse
+import logging
 
 import numpy as np
 import zmq
@@ -30,6 +30,40 @@ from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage, QIntValidator
 
 import mndv_3_7_data as nd_data
+
+
+def setup_logger():
+    """Setup file+stdout logger for the host."""
+    log_dir = pl.Path(__file__).parent / "logs"
+    log_dir.mkdir(exist_ok=True)
+    log_file = log_dir / "host.log"
+
+    logger = logging.getLogger("host")
+    logger.setLevel(logging.DEBUG)
+
+    # File handler
+    fh = logging.FileHandler(log_file, mode='w')
+    fh.setLevel(logging.DEBUG)
+
+    # Console handler
+    ch = logging.StreamHandler()
+    ch.setLevel(logging.INFO)
+
+    formatter = logging.Formatter(
+        '%(asctime)s.%(msecs)03d [HOST] %(levelname)s: %(message)s',
+        datefmt='%H:%M:%S'
+    )
+    fh.setFormatter(formatter)
+    ch.setFormatter(formatter)
+
+    logger.addHandler(fh)
+    logger.addHandler(ch)
+
+    return logger
+
+
+# Global logger - initialized in main()
+log = None
 
 
 def get_wsl_host_ip():
@@ -109,7 +143,7 @@ class ZMQHostThread(QThread):
         self.socket.setsockopt(zmq.SNDHWM, 0)  # No send high-water mark
         self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
 
-        print(f"[HOST] ZMQ ROUTER listening on port {self.port}")
+        log.info(f" ZMQ ROUTER listening on port {self.port}")
 
         self.running = True
         while self.running:
@@ -126,11 +160,11 @@ class ZMQHostThread(QThread):
                             msg = json.loads(data)
                             self._handle_message(identity, msg)
                         except Exception as e:
-                            print(f"[HOST] Parse error: {e}")
+                            log.info(f" Parse error: {e}")
 
             except Exception as e:
                 if self.running:
-                    print(f"[HOST] Error: {e}")
+                    log.info(f" Error: {e}")
 
         self._cleanup()
 
@@ -144,7 +178,7 @@ class ZMQHostThread(QThread):
             self.in_flight[client_id] = 0  # Initialize in-flight counter
             width = msg.get('width', 800)
             height = msg.get('height', 600)
-            print(f"[HOST] Client {client_id} registered (identity={identity})")
+            log.info(f" Client {client_id} registered (identity={identity})")
             self.client_registered.emit(client_id, width, height)
 
             # Send any pending commands
@@ -188,7 +222,7 @@ class ZMQHostThread(QThread):
         """Log queue statistics."""
         total_in_flight = sum(self.in_flight.values())
         per_client = ", ".join(f"c{cid}:{cnt}" for cid, cnt in sorted(self.in_flight.items()))
-        print(f"[HOST-Q] sent={self.total_sent} recv={self.total_received} in_flight={total_in_flight} ({per_client})")
+        log.debug(f" sent={self.total_sent} recv={self.total_received} in_flight={total_in_flight} ({per_client})")
 
     def send_command(self, client_id, cmd):
         """Queue command for client."""
@@ -222,7 +256,7 @@ class ZMQHostThread(QThread):
                 break
         if identity_to_remove:
             del self.clients[identity_to_remove]
-            print(f"[HOST] Removed client {client_id} from ZMQ tracking")
+            log.info(f" Removed client {client_id} from ZMQ tracking")
         # Clear pending commands
         if client_id in self.pending_commands:
             del self.pending_commands[client_id]
@@ -247,7 +281,7 @@ class ZMQHostThread(QThread):
         time.sleep(0.5)
         if self.context:
             self.context.term()
-        print("[HOST] ZMQ cleaned up")
+        log.info(" ZMQ cleaned up")
 
 
 class ViewportWidget(QLabel):
@@ -489,9 +523,9 @@ class MainWindow(QMainWindow):
         self.wsl_processes = []
         try:
             self.wsl_host_ip = get_wsl_host_ip()
-            print(f"[HOST] Detected WSL host IP: {self.wsl_host_ip}")
+            log.info(f" Detected WSL host IP: {self.wsl_host_ip}")
         except RuntimeError as e:
-            print(f"[HOST] Error detecting WSL host IP. Assuming mac/linux localhost.")
+            log.info(f" Error detecting WSL host IP. Assuming mac/linux localhost.")
             self.wsl_host_ip = None
 
         # Data
@@ -538,20 +572,20 @@ class MainWindow(QMainWindow):
 
         # Start ZMQ server only (no clients yet)
         self.zmq_thread.start()
-        print("[HOST] Ready - click Generate to spawn clients")
+        log.info(" Ready - click Generate to spawn clients")
 
     def _rebuild_clients(self, num_heads):
         """Rebuild clients and viewports for new head count."""
         if num_heads == self.num_clients:
             return  # No change needed
 
-        print(f"[HOST] Rebuilding: {self.num_clients} -> {num_heads} heads")
+        log.info(f" Rebuilding: {self.num_clients} -> {num_heads} heads")
 
         # Kill excess clients if shrinking
         while len(self.wsl_processes) > num_heads:
             proc = self.wsl_processes.pop()
             killed_id = len(self.wsl_processes)
-            print(f"[HOST] Killing excess client {killed_id}")
+            log.info(f" Killing excess client {killed_id}")
             # Send QUIT command before terminating
             self.zmq_thread.send_command(killed_id, {'cmd': 'QUIT'})
             # Removed from ZMQ tracking when quit akn received
@@ -561,7 +595,7 @@ class MainWindow(QMainWindow):
                 proc.terminate()
                 proc.wait(timeout=5)
             except Exception as e:
-                print(f"[HOST] Error terminating client: {e}")
+                log.info(f" Error terminating client: {e}")
 
         # Clear viewport grid
         for vp in self.viewports:
@@ -579,11 +613,11 @@ class MainWindow(QMainWindow):
         if num_heads == 0:
             grid_cols = 0
             grid_rows = 0
-            print(f"[HOST] All clients destroyed")
+            log.info(f" All clients destroyed")
         else:
             grid_cols = math.ceil(math.sqrt(num_heads))
             grid_rows = math.ceil(num_heads / grid_cols)
-            print(f"[HOST] Creating {grid_rows}x{grid_cols} viewport grid for {num_heads} heads")
+            log.info(f" Creating {grid_rows}x{grid_cols} viewport grid for {num_heads} heads")
 
         # Create new viewports
         for i in range(num_heads):
@@ -621,7 +655,7 @@ class MainWindow(QMainWindow):
                 str(i), str(self.initial_width), str(self.initial_height),
                 self.wsl_host_ip,
             ]
-            print(f"[HOST] Starting client {i}: {' '.join(cmd)}")
+            log.info(f" Starting client {i}: {' '.join(cmd)}")
 
             proc = subprocess.Popen(
                 cmd,
@@ -633,9 +667,9 @@ class MainWindow(QMainWindow):
             time.sleep(0.5)  # Stagger startups
             if proc.poll() is not None:
                 output, _ = proc.communicate(timeout=30)
-                print(f"[HOST] Client {i} failed to start. Output:\n{output.decode()}")
+                log.info(f" Client {i} failed to start. Output:\n{output.decode()}")
 
-        print(f"[HOST] Now have {len(self.wsl_processes)} clients, {len(self.viewports)} viewports")
+        log.info(f" Now have {len(self.wsl_processes)} clients, {len(self.viewports)} viewports")
 
     def _send_command(self, client_id, cmd):
         """Send command to specific client."""
@@ -643,7 +677,7 @@ class MainWindow(QMainWindow):
 
     def _on_client_registered(self, client_id, width, height):
         """Handle client registration."""
-        print(f"[HOST] Client {client_id} ready ({width}x{height})")
+        log.info(f" Client {client_id} ready ({width}x{height})")
         self.status_label.setText(f"Clients: {len(self.zmq_thread.clients)}/{self.num_clients}")
 
     def _on_image_received(self, client_id, img_bytes, shape, render_ms):
@@ -656,7 +690,7 @@ class MainWindow(QMainWindow):
         """Handle response from client."""
         # Print notable responses
         if 'frame_count' in response:  # response to LOAD_FRAMES_FILE
-            print(f"[HOST] Client {client_id}: loaded {response['frame_count']} frames")
+            log.info(f" Client {client_id}: loaded {response['frame_count']} frames")
             # Setup and render after successful frame load
             if 0 <= client_id < len(self.viewports):
                 vp = self.viewports[client_id]
@@ -673,18 +707,18 @@ class MainWindow(QMainWindow):
             idx = response['point_index']
             x, y = response.get('query_x', 0), response.get('query_y', 0)
             if idx >= 0:
-                print(f"[HOST] Client {client_id}: Point at ({x},{y}) = index {idx}")
+                log.info(f" Client {client_id}: Point at ({x},{y}) = index {idx}")
                 self.point_label.setText(f"Point: {idx} (client {client_id})")
             else:
-                print(f"[HOST] Client {client_id}: No point at ({x},{y})")
+                log.info(f" Client {client_id}: No point at ({x},{y})")
                 self.point_label.setText(f"Point: -- (client {client_id})")
         elif 'quit' in response:
-            print(f"[HOST] Client {client_id} acknowledged QUIT")
+            log.info(f" Client {client_id} acknowledged QUIT")
             self.zmq_thread.remove_client(client_id)
             self.status_label.setText(f"Clients: {len(self.zmq_thread.clients)}/{self.num_clients}")
 
         elif 'error' in response:
-            print(f"[HOST] Client {client_id} error: {response['error']}")
+            log.info(f" Client {client_id} error: {response['error']}")
 
     def _sync_all_settings_to_client(self, client_id):
         """Send all current UI settings to a specific client."""
@@ -1301,7 +1335,7 @@ class MainWindow(QMainWindow):
             self.current_data_path = None
             self.array_slider.setRange(0, 0)
             self.array_slider.setValue(0)
-            print(f"[HOST] All clients destroyed, no data generated")
+            log.info(f" All clients destroyed, no data generated")
             return
 
         # Save data with dialog
@@ -1324,7 +1358,7 @@ class MainWindow(QMainWindow):
         d = int(self.dims_input.text() or "10")
 
         if num_heads == 0:
-            print("[HOST] Cannot save data with 0 heads")
+            log.info(" Cannot save data with 0 heads")
             return None
 
         # Get save file path
@@ -1339,7 +1373,7 @@ class MainWindow(QMainWindow):
         data = nd_data.generate_nd_data(num_heads, n, d, base_seed=42)
         nd_data.save_nd_data(file_path, data)
 
-        print(f"[HOST] Saved Nd data to {file_path}: {num_heads} heads, {n} samples, {d} dims")
+        log.info(f" Saved Nd data to {file_path}: {num_heads} heads, {n} samples, {d} dims")
         return file_path
 
     def _on_load_data(self):
@@ -1362,14 +1396,14 @@ class MainWindow(QMainWindow):
         try:
             data = nd_data.load_nd_data(file_path)
         except ValueError as e:
-            print(f"[HOST] Error: {e}")
+            log.info(f" Error: {e}")
             return
 
         num_heads = data['n_heads']
         n_samples = data['n_samples']
         n_dims = data['n_dims']
 
-        print(f"[HOST] Loading {file_path}: {num_heads} heads, {n_samples} samples, {n_dims} dims")
+        log.info(f" Loading {file_path}: {num_heads} heads, {n_samples} samples, {n_dims} dims")
 
         # Store data for rebuild
         self.loaded_data = data
@@ -1397,7 +1431,7 @@ class MainWindow(QMainWindow):
 
         # Wait for clients to connect
         if len(self.zmq_thread.clients) < num_heads:
-            print(f"[HOST] Waiting for {num_heads} clients to connect...")
+            log.info(f" Waiting for {num_heads} clients to connect...")
             for i in range(6000):  # Wait up to 10 minutes
                 QApplication.processEvents()
                 time.sleep(0.1)
@@ -1406,8 +1440,8 @@ class MainWindow(QMainWindow):
                 if self.zmq_thread.cleaning_up:
                     break
                 if i % 100 == 99:
-                    print(f"[HOST] Still waiting... {len(self.zmq_thread.clients)}/{num_heads} clients connected")
-            print(f"[HOST] {len(self.zmq_thread.clients)} clients connected")
+                    log.info(f" Still waiting... {len(self.zmq_thread.clients)}/{num_heads} clients connected")
+            log.info(f" {len(self.zmq_thread.clients)} clients connected")
 
         # Project and send frames
         self._load_norm_frames()
@@ -1419,7 +1453,7 @@ class MainWindow(QMainWindow):
         Then loads the currently selected norm mode.
         """
         if self.loaded_data is None:
-            print("[HOST] No data loaded, cannot rebuild frames")
+            log.info(" No data loaded, cannot rebuild frames")
             return
 
         data = self.loaded_data
@@ -1434,14 +1468,13 @@ class MainWindow(QMainWindow):
         num_frames = n_rot * n_steps
 
         all_norms = nd_data.get_available_norms()
-        print(f"[HOST] Building frames for all norms: {num_heads} heads, norms={all_norms}")
+        log.info(f" Building frames for all norms: {num_heads} heads, norms={all_norms}")
 
-        script_dir = os.path.dirname(os.path.abspath(__file__))
-        temp_dir = os.path.join(script_dir, 'temp')
-        os.makedirs(temp_dir, exist_ok=True)
+        temp_dir = pl.Path(__file__).parent / 'temp'
+        temp_dir.mkdir(exist_ok=True)
 
         for head_idx, head_data in enumerate(heads):
-            print(f"[HOST] Processing head {head_idx}...")
+            log.info(f" Processing head {head_idx}...")
 
             x_nd = head_data['points']
             f_nd = head_data['fields']
@@ -1451,10 +1484,10 @@ class MainWindow(QMainWindow):
                 dfn = pl.Path(self.current_data_path).stem
                 token = self.loaded_data.get('token', 0)
                 filename = nd_data.get_frame_filename(dfn, token, head_idx, norm_mode)
-                pickle_path = os.path.join(temp_dir, filename)
+                pickle_path = temp_dir / filename
                 relative_path = f'temp/{filename}'
-                if pl.Path(pickle_path).is_file():
-                    print(f"[HOST] Skipping existing file for head {head_idx}"
+                if pickle_path.is_file():
+                    log.info(f" Skipping existing file for head {head_idx}"
                           f" norm={norm_mode}: {relative_path}")
                     continue  # Skip existing
 
@@ -1462,7 +1495,7 @@ class MainWindow(QMainWindow):
                 x_nd_norm, f_nd_norm = nd_data.normalize_nd_data(x_nd, f_nd, norm_mode)
 
                 # Project normalized Nd -> 3D frames
-                print(f"[HOST] Projecting head {head_idx} with norm={norm_mode}...")
+                log.info(f" Projecting head {head_idx} with norm={norm_mode}...")
                 frames = nd_data.project_to_frames(x_nd_norm, f_nd_norm,
                                                    n_rot, n_steps,
                                                    colors_dict)
@@ -1470,7 +1503,7 @@ class MainWindow(QMainWindow):
                 # Write to norm-specific pickle file
 
                 nd_data.save_frames(pickle_path, frames)
-                print(f"[HOST] Saved {relative_path}")
+                log.info(f" Saved {relative_path}")
 
         # Update UI
         self.xyzsc_list = list(range(num_frames))
@@ -1478,7 +1511,7 @@ class MainWindow(QMainWindow):
         self.array_slider.setValue(0)
 
         # Load currently selected norm
-        print(f"[HOST] Generated {len(all_norms)} projections × {num_heads} heads = {len(all_norms) * num_heads} files")
+        log.info(f" Generated {len(all_norms)} projections × {num_heads} heads = {len(all_norms) * num_heads} files")
 
     def _load_norm_frames(self):
         """Tell clients to load frames for the currently selected norm mode."""
@@ -1488,7 +1521,7 @@ class MainWindow(QMainWindow):
         num_heads = self.loaded_data['n_heads']
         norm_mode = self.norm_mode_combo.currentText()
 
-        print(f"[HOST] Loading norm={norm_mode} for {num_heads} heads")
+        log.info(f" Loading norm={norm_mode} for {num_heads} heads")
 
         dfn = pl.Path(self.current_data_path).stem
         for head_idx in range(num_heads):
@@ -1519,12 +1552,12 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Handle close - shutdown clients."""
-        print("[HOST] Closing - shutting down clients...")
+        log.info(" Closing - shutting down clients...")
 
         for i, proc in enumerate(self.wsl_processes):
             if proc.poll() is not None:
                 output, _ = proc.communicate(timeout=30)
-                print(f"[HOST] Client {i} output:\n{output.decode()}")
+                log.info(f" Client {i} output:\n{output.decode()}")
 
         # Stop ZMQ (sends QUIT to clients)
         self.zmq_thread.stop()
@@ -1538,21 +1571,22 @@ class MainWindow(QMainWindow):
             except:
                 proc.kill()
 
-        print("[HOST] All clients terminated")
+        log.info(" All clients terminated")
         event.accept()
 
 
 def main():
+    global log
+    log = setup_logger()
 
     parser = argparse.ArgumentParser(description='NDV Display Host')
     parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='ZMQ port')
     args = parser.parse_args()
 
-    print("=" * 60)
-    print("NDV Display Host v3.7")
-    print("=" * 60)
-    print(f"Port: {args.port}")
-    print()
+    log.info("=" * 60)
+    log.info("NDV Display Host v3.7")
+    log.info("=" * 60)
+    log.info(f"Port: {args.port}")
 
     app = QApplication(sys.argv)
     window = MainWindow(
@@ -1560,10 +1594,10 @@ def main():
     )
     window.show()
 
-    print("[HOST] Window shown")
-    print("- Generate Test Data: Create point cloud")
-    print("- Mouse drag/wheel in viewports: Camera control")
-    print("- Close window: Terminates all clients")
+    log.info("Window shown")
+    log.info("- Generate Test Data: Create point cloud")
+    log.info("- Mouse drag/wheel in viewports: Camera control")
+    log.info("- Close window: Terminates all clients")
 
     sys.exit(app.exec())
 

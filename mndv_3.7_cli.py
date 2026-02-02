@@ -21,7 +21,7 @@ import open3d as o3d
 import zmq
 import random
 import pickle
-import os
+from pathlib import Path
 
 # Config
 DEFAULT_HOST = "172.19.208.1"
@@ -641,8 +641,7 @@ class Open3DRenderClient:
             # Load frames from pickle file (fast transfer via shared filesystem)
             # Frame format: list of (xyz, colors) or (xyz, colors, field) tuples
             relative_path = request.get('path', '')
-            script_dir = os.path.dirname(os.path.abspath(__file__))
-            file_path = os.path.join(script_dir, relative_path)
+            file_path = Path(__file__).parent / relative_path
             self.log.info(f"Loading frames from: {file_path}")
             try:
                 with open(file_path, 'rb') as f:
@@ -878,9 +877,9 @@ class Open3DRenderClient:
 
 def setup_logger(client_id):
     """Setup file logger for this client with immediate flushing."""
-    # Use absolute path accessible from both WSL and Windows
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    log_file = os.path.join(script_dir, f"log_cl_{client_id}.log")
+    log_dir = Path(__file__).parent / "logs"
+    log_dir.mkdir(exist_ok=True)
+    log_file = log_dir / f"client_{client_id}.log"
 
     # Create logger
     logger = logging.getLogger(f"client_{client_id}")

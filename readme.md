@@ -231,7 +231,7 @@ mndv_cli_starter.sh      # WSL client launcher script
 
 # Runtime
 temp/frames_h*_*.pkl     # Frame data per head/norm (v3.7)
-log_cl_*.log             # Client debug logs
+logs/                    # Host and client logs
 CLAUDE.md                # Detailed project documentation
 ```
 
