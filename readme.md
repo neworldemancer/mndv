@@ -6,12 +6,13 @@ Point cloud visualizer for native-dimensional scatter plot data using PyQt6 GUI 
 
 ## Versions
 
-| Version | Status | Description |
-|---------|--------|-------------|
-| v3.4 | Working reference | Single window, single Open3D instance |
-| v3.5 | Dead branch | Multiport investigation (abandoned) |
-| v3.6 | Superseded | Multi-viewport via ZMQ + WSL remote rendering |
-| v3.6.1 | **Release** | NDV Display - dynamic heads, auto WSL IP, rendering options |
+| Version | Status | Description                                                                |
+|---------|--------|----------------------------------------------------------------------------|
+| v3.4    | Working reference | Single window, single Open3D instance                                      |
+| v3.5    | Dead branch | Multiport investigation (abandoned)                                        |
+| v3.6    | **Release** | Multi-viewport via ZMQ + WSL remote rendering                              |
+| v3.6.1  | **Release** | NDV Display - dynamic heads, auto WSL IP, rendering options                |
+| v3.7    | **Release** | Incorporate Datatour-based nd->3d projections, data IO, improved usability |
 
 ## Data Format
 
@@ -131,7 +132,7 @@ python mndv.py
 
 **Windows (Qt Host):**
 ```bash
-mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt6 open3d pyzmq
+mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt6 open3d pyzmq 
 ```
 
 **WSL (Render Clients):**
@@ -147,12 +148,9 @@ Tested: Python 3.12, NumPy 2.4, Open3D 0.19, PyQt6 6.x, pyzmq 26.x
 
 ```
 mndv.py                  # Qt host + ZMQ server (release)
+mndv_data.py             # Data management module (pure functions)
 mndv_cli.py              # WSL render client (release)
 mndv_cli_starter.sh      # WSL client launcher script
-vis_v3.4.py              # Single-window reference (working)
-vis_v3.5.*.py            # Multiport investigation (dead branch)
-vis_v3.6.test_*.py       # Test/development versions
-vis_v3.6.zmqdbg_*.py     # Debug versions
 temp/frames_h*.pkl       # Frame data per head (runtime)
 log_cl_*.log             # Client debug logs
 CLAUDE.md                # Detailed project documentation

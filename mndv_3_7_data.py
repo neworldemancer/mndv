@@ -33,7 +33,7 @@ def generate_nd_points(n_samples, n_dims, seed=42):
     return (np.random.rand(n_samples, n_dims) * 2 - 1).astype(np.float64)
 
 
-def generate_nd_normals(n_samples, n_dims, seed=None):
+def generate_nd_vectors(n_samples, n_dims, seed=None):
     """Generate random unit-length Nd normal vectors.
 
     Args:
@@ -136,22 +136,23 @@ def z_depth_colormap(z_values):
 # datatour Projection
 # =============================================================================
 
-def project_to_frames(x_nd, normals_nd, n_rot, n_steps, colors):
+def project_to_frames(x_nd: np.ndarray, f_nd:np.ndarray|None,
+                      n_rot:int, n_steps:int,
+                      colors:dict[str, np.ndarray]|np.ndarray):
     """Project Nd point cloud to sequence of 3D frames using datatour.
 
     Args:
         x_nd: (n_samples, n_dims) Nd positions
-        normals_nd: (n_samples, n_dims) Nd normal vectors
+        f_nd: (n_samples, n_dims) Nd field vectors
         n_rot: Number of random rotation axes
         n_steps: Frames per rotation
         colors: Dict of color_mode -> (n_samples, 3) colors, or single array
-        scale: Scale factor for xyz positions (default 5.0)
 
     Returns:
-        List of (xyz, colors, normals) tuples, length = n_rot * n_steps
+        List of (xyz, colors, field) tuples, length = n_rot * n_steps
     """
     # Project using datatour
-    ds = gen_disp_ds(x_nd, n_smpl_rot=n_steps, n_rot=n_rot, x_v=normals_nd)
+    ds = gen_disp_ds(x_nd, n_smpl_rot=n_steps, n_rot=n_rot, x_v=f_nd)
 
     # Reconstruct frames
     return reconstruct_frames(ds, colors)
@@ -211,49 +212,83 @@ def reconstruct_frames(ds, colors):
 # Nd Data File I/O
 # =============================================================================
 
-def create_nd_data(num_heads, n_samples, n_dims, base_seed=42, labels=None):
-    """Create Nd data dict with random points, normals, and all color modes.
+def generate_nd_data(num_heads:int, n_samples:int, n_dims:int,
+                     base_seed=42):
+    """Generate test Nd data dict with random points/normals.
 
     Args:
         num_heads: Number of heads
         n_samples: Points per head
         n_dims: Number of dimensions
         base_seed: Base random seed (each head uses base_seed + head_idx)
-        labels: Optional dict of label arrays (shared across heads)
-
     Returns:
         Data dict in v3.7 format
     """
-    # Default labels if none provided
-    if labels is None:
-        half_map = np.zeros(n_samples, dtype=np.int32)
-        half_map[n_samples // 2:] = 1
-        labels = {
-            'half': half_map,
-        }
+    # generate dummy labels
+    half_map = np.zeros(n_samples, dtype=np.int32)
+    half_map[n_samples // 2:] = 1
+    labels = {
+        'half': half_map,
+    }
+
+    xs_nd = []
+    fs_nd = []
+    for head_idx in range(num_heads):
+        seed = base_seed + head_idx
+        x_nd = generate_nd_points(n_samples, n_dims, seed)
+        fields_nd = generate_nd_vectors(n_samples, n_dims)  # Uses state from generate_nd_points
+
+        xs_nd.append(x_nd)
+        fs_nd.append(fields_nd)
+
+    data = create_nd_data(xs_nd, fs_nd, labels)
+
+    return data
+
+def create_nd_data(points_hsc: np.ndarray | list[np.ndarray],
+                   fields_hsc: np.ndarray | list[np.ndarray] | None=None,
+                   labels: dict[str, list[int]]|None=None
+                   ):
+    """
+    Create Nd data dict from given points, normals and labels.
+
+    Given the dataset in the form of points and normals,
+    create the Nd data dict for storage and visualization with MNDV Display.
+
+    Args:
+        points_hsc: (n_heads, n_samples, n_dims) array of Nd points
+        fields_hsc: (n_heads, n_samples, n_dims) array of Nd normals (optional)
+        labels: Optional dict of label_name -> list of int labels ("class")
+            (length n_samples)
+    """
+
+    n_heads = len(points_hsc)
+    n_samples, n_dims = points_hsc[0].shape
 
     # Generate all color modes
     colors = generate_all_colors(n_samples, labels)
 
     data = {
         'version': '3.7',
-        'n_heads': num_heads,
+        'n_heads': n_heads,
         'n_samples': n_samples,
         'n_dims': n_dims,
         'heads': [],
-        'labels': labels,
+        'labels': labels if labels is not None else {},
         'colors': colors,  # All pre-computed color modes
-        'token': int(np.random.randint(0, 2**15)),  # Random token for dataset
+        'token': int(np.random.randint(0, 2**15)),  # Random
     }
 
-    for head_idx in range(num_heads):
-        seed = base_seed + head_idx
-        x_nd = generate_nd_points(n_samples, n_dims, seed)
-        normals_nd = generate_nd_normals(n_samples, n_dims)  # Uses state from generate_nd_points
+    for head_idx in range(n_heads):
+        x_nd = points_hsc[head_idx]
+        if fields_hsc is not None:
+            f_nd = fields_hsc[head_idx]
+        else:
+            f_nd = None
 
         data['heads'].append({
             'points': x_nd,
-            'normals': normals_nd,
+            'fields': f_nd,
         })
 
     return data
@@ -345,26 +380,26 @@ def get_available_norms():
     return ['none', 'center', 'std', 'sphere', 'cube']
 
 
-def normalize_nd_data(x_nd, normals_nd, norm_mode='none'):
+def normalize_nd_data(x_nd:np.ndarray, f_nd:np.ndarray|None, norm_mode='none'):
     """Apply normalization to Nd points and normals BEFORE projection.
 
     Points get offset + scale, normals get scale only (no offset).
 
     Args:
         x_nd: (n_samples, n_dims) Nd positions
-        normals_nd: (n_samples, n_dims) Nd normal vectors
+        f_nd: (n_samples, n_dims) Nd field vectors or None
         norm_mode: Normalization mode ('none', 'center', 'std', 'sphere', 'cube')
 
     Returns:
         Tuple of (normalized_points, scaled_normals)
     """
     if norm_mode == 'none':
-        return x_nd, normals_nd
+        return x_nd, f_nd
 
     if norm_mode == 'center':
         # Center around mean - no scaling, normals unchanged
         center = x_nd.mean(axis=0)
-        return x_nd - center, normals_nd
+        return x_nd - center, f_nd
 
     elif norm_mode == 'std':
         # Center and scale by std
@@ -372,7 +407,7 @@ def normalize_nd_data(x_nd, normals_nd, norm_mode='none'):
         std = x_nd.std()
         if std < 1e-8:
             std = 1.0
-        return (x_nd - center) / std, normals_nd / std
+        return (x_nd - center) / std, (f_nd / std if f_nd is not None else None)
 
     elif norm_mode == 'sphere':
         # Center and scale to fit in unit sphere
@@ -381,7 +416,8 @@ def normalize_nd_data(x_nd, normals_nd, norm_mode='none'):
         max_dist = np.linalg.norm(centered, axis=1).max()
         if max_dist < 1e-8:
             max_dist = 1.0
-        return centered / max_dist, normals_nd / max_dist
+        return centered / max_dist, (f_nd / max_dist if f_nd is not None
+                                     else None)
 
     elif norm_mode == 'cube':
         # Scale each dimension independently to fit in [-1, 1]^d hypercube
@@ -391,9 +427,10 @@ def normalize_nd_data(x_nd, normals_nd, norm_mode='none'):
         ranges[ranges < 1e-8] = 1.0  # Avoid division by zero for degenerate dimensions
         center = (mins + maxs) / 2
         scale = ranges / 2  # Per-dimension scale factors
-        return (x_nd - center) / scale, normals_nd / scale
+        return (x_nd - center) / scale, (f_nd / scale if f_nd is not None
+                                         else None)
 
-    return x_nd, normals_nd
+    return x_nd, f_nd
 
 
 def get_frame_filename(data_fn, token, head_idx, norm_mode):

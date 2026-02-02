@@ -15,80 +15,12 @@ Instead of displaying 3D point clouds directly, v3.7 accepts N-dimensional point
 
 ---
 
-## UI Parameters
+### file format & dictionary content for nd data and frames:
+Describe in the readme!
 
-| Parameter | Default | Range | Description |
-|-----------|---------|-------|-------------|
-| **Heads** | 1 | 0-999 | Number of render clients |
-| **Points** | 1000 | 1-9999999 | Number of points per head |
-| **Dims** | 10 | 3-1000 | Number of dimensions for Nd point cloud |
-| **Rots** | 5 | 1-100 | Number of random rotation axes (`n_rot`) |
-| **Steps** | 60 | 1-360 | Frames per rotation (`n_smpl_rot`) |
+### Example: How to create nd file for your own data:
 
-**Total frames** = Rots x Steps (default: 5 x 60 = 300 frames)
-
-### UI Tabs
-
-- **Display**: Array navigation, point cloud (color/norm selectors, point size), normals, animation, action buttons
-- **View**: Camera controls, rendering options, background color
-- **Data**: Generation parameters (heads, points, dims, rots, steps), Test/Save/Load buttons
-
----
-
-## datatour Integration
-
-```python
-from datatour.dtutils.rotations import gen_disp_ds
-
-ds = gen_disp_ds(
-    x,              # (n_samples, n_dims) - Nd point positions
-    n_smpl_rot=60,  # steps per rotation
-    n_rot=5,        # number of rotations
-    x_v=normals     # (n_samples, n_dims) - Nd normal vectors
-)
-```
-
-### Output Dictionary
-
-| Key | Shape | Description |
-|-----|-------|-------------|
-| `t` | (n_total,) | Frame index (0 to n_rot x n_smpl_rot - 1) |
-| `x`, `y`, `z` | (n_total,) | Projected 3D coordinates |
-| `u`, `v` | (n_total,) | Projected normal X, Y |
-| `uvz` | (n_total,) | Projected normal Z (may not exist, default 0) |
-
-**Note**: `n_total = n_samples x n_rot x n_smpl_rot`
-
----
-
-## Nd Data File Format (pickle)
-
-```python
-{
-    'version': '3.7',
-    'n_heads': H,
-    'n_samples': S,
-    'n_dims': d,
-    'heads': [
-        {'points': np.array(S, d), 'normals': np.array(S, d)},
-        ...
-    ],
-    'labels': {
-        'cluster': np.array(S,),      # Optional label arrays
-        'category': np.array(S,),
-    },
-    'colors': {
-        'point_id': np.array(S, 3),   # Pre-computed color modes
-        'random': np.array(S, 3),
-        '{label}_random': np.array(S, 3),
-        '{label}_ovr_{class}': np.array(S, 3),
-    }
-}
-```
-
----
-
-## Color Modes
+### Color Modes
 
 | Mode | Description |
 |------|-------------|
@@ -98,9 +30,7 @@ ds = gen_disp_ds(
 | `{label}_random` | Random color per class |
 | `{label}_ovr_{class}` | One-vs-rest: green for class, red for rest |
 
----
-
-## Normalization Modes
+### Normalization Modes
 
 Applied to Nd data BEFORE datatour projection. Points get offset+scale, normals get scale only (no offset).
 
@@ -116,34 +46,22 @@ Applied to Nd data BEFORE datatour projection. Points get offset+scale, normals 
 
 ## Architecture
 
-### Data Flow
-
-```
-1. Load/generate Nd data (points, normals, colors)
-2. For each norm mode:
-   a. Normalize Nd data (points + normals with same scale)
-   b. Project via datatour: gen_disp_ds()
-   c. Reconstruct frames from output dict
-   d. Save to temp/frames_h{head}_{norm}.pkl
-3. Send LOAD_FRAMES_FILE for selected norm mode
-4. Norm change = load different file (instant switch)
-5. Color change = regenerate all projections
-```
-
 ### Frame Files
-
-- Pattern: `temp/frames_h{head_idx}_{norm_mode}.pkl`
-- Example: `frames_h0_sphere.pkl`, `frames_h1_center.pkl`
+ ToDo: fill updated from code:
+- Pattern:   
+- Example: 
 - Pre-generated for all normalization modes upon data load
 
 
 ## ToDo for v3.7 Release
-* Final testing of all features
-* Review and finalize documentation - make it reflect new command set, data structure, etc (CLAUDE)
-* rename files to mndv_*.py (without version in name)
-* make clear description of nd data format in readme/interface for saving external data for saving real nd datasets by a third party
+* +Final testing of all features
+* [WIP2]Review and finalize documentation - make it reflect new command set, data structure, etc (CLAUDE)
+* [WIP3] find unused code and remove it (CLAUDE)
+* [WIP4] list what can be simplified, refactor one by one (CLAUDE) after discussing if it's worth/needed with lead dev (Mykhailo)
+* [WIP5] rename files to mndv_*.py (without version in name)
+* [WIP1] make clear description of nd data format in readme/interface for saving external data for saving real nd datasets by a third party
 
-## ToDo for v3.7.1 Release
+## ToDo for v3.7.1 Release < -- after 3.7 is out - keep in this file for now
 * Patch for any bugs found in 3.7
 * test on mac and my workstation
 * package for distribution (pip) via CI in github actions (mac only?)

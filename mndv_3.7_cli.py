@@ -6,13 +6,13 @@ Each instance has an ID used for routing.
 
 Usage (in WSL):
     pushd /mnt/d/development/Transformer_MSU_scripts
-    uv run python mndv_cli.py --id 0
+    uv run python mndv_cli.py --id 0 [--host <host_ipv4>] --port <port> --width <width> --height <height>]
     popd
 
 v3.7 - Client mode (connects to Qt host)
 """
 
-import json
+import sys
 import time
 import argparse
 import logging
@@ -20,6 +20,8 @@ import numpy as np
 import open3d as o3d
 import zmq
 import random
+import pickle
+import os
 
 # Config
 DEFAULT_HOST = "172.19.208.1"
@@ -47,15 +49,16 @@ class Open3DRenderClient:
         self.material = None
         self.cloud = None
 
-        # Frame storage - all frames loaded at once, index selects which to display
+        # Frame storage - all frames loaded at once,
+        # index selects which to display
         self.frames = []  # List of (xyz, colors) tuples
         self.current_frame_idx = 0
-        self._frame_dirty = False  # True when frame changed, geometry update deferred to render
+        self._frame_dirty = False  # True when frame changed, update deferred to render
 
         # Camera state
-        self.camera_distance = 15.0
+        self.camera_distance = 6.0
         self.camera_azimuth = 0.0
-        self.camera_elevation = 30.0
+        self.camera_elevation = 0.0
         self.camera_center = np.array([0.0, 0.0, 0.0])
 
         # Settings
@@ -64,13 +67,13 @@ class Open3DRenderClient:
         self.is_perspective = True  # False for orthographic
         self.color_mode = 'point_id'
 
-        # Normals visualization
-        self.show_normals = False
-        self.normal_size = 0.1  # Length of normal lines (multiplier)
-        self.normal_color = 0.8  # Grayscale 0.0-1.0
-        self.line_width = 0.5  # Width of normal lines
-        self.normals_lineset = None  # LineSet geometry for normals
-        self._normals_dirty = False  # True when normals need rebuild
+        # Field visualization
+        self.show_field = False
+        self.field_scale = 0.1  # Length scale of field lines
+        self.field_color = 0.8  # Grayscale 0.0-1.0
+        self.field_line_width = 0.5  # Width of field lines
+        self.field_line_set = None  # LineSet geometry for field
+        self._field_dirty = False  # True when field need rebuild
 
         # Rendering settings (View options)
         self.msaa_samples = 1
@@ -116,13 +119,13 @@ class Open3DRenderClient:
         self._initialize_renderer()
 
     def _initialize_renderer(self):
-        """Initialize Open3D OffscreenRenderer.
+        """
+        Initialize Open3D OffscreenRenderer.
 
         NOTE: Deleting OffscreenRenderer crashes Open3D, so old renderers are
         kept in renderers_old list. Small memory leak but acceptable for
         infrequent resizes.
         """
-        import sys
 
         try:
             if self.renderer is not None:
@@ -130,8 +133,8 @@ class Open3DRenderClient:
                 self.scene = None
                 self.cloud = None
                 self.material = None
-                self.normals_lineset = None
-                self.normals_material = None
+                self.field_line_set = None
+                self.field_material = None
                 self.renderers_old.append(self.renderer)
                 self.renderer = None
 
@@ -146,10 +149,10 @@ class Open3DRenderClient:
             self.material.shader = "defaultUnlit"
             self.material.point_size = self.point_size
 
-            # Material for normals LineSet
-            self.normals_material = o3d.visualization.rendering.MaterialRecord()
-            self.normals_material.shader = "unlitLine"
-            self.normals_material.line_width = self.line_width
+            # Material for field LineSet
+            self.field_material = o3d.visualization.rendering.MaterialRecord()
+            self.field_material.shader = "unlitLine"
+            self.field_material.line_width = self.field_line_width
 
             self.log.info(f"Renderer initialized {self.width}x{self.height}")
             return True
@@ -240,9 +243,9 @@ class Open3DRenderClient:
 
             # Mark camera dirty so next render updates projection with new aspect ratio
             self._camera_dirty = True
-            # Mark normals dirty so they get rebuilt if enabled
-            if self.show_normals:
-                self._normals_dirty = True
+            # Mark field dirty so they get rebuilt if enabled
+            if self.show_field:
+                self._field_dirty = True
             return True
 
         except Exception as e:
@@ -250,13 +253,14 @@ class Open3DRenderClient:
             self.width, self.height = old_width, old_height
             return False
 
-    def set_points(self, xyz, colors=None, normals=None):
+    def set_points(self, xyz, colors=None, field=None):
         """Set point cloud data.
 
         Args:
             xyz: Nx3 array of point positions
-            colors: Nx3 array of RGB colors (0-1 range) or dict(str, Nx3 array of RGB colors), optional
-            normals: Nx3 array of normal vectors, optional
+            colors: Nx3 array of RGB colors (0-1 range) or
+             dict(str, Nx3 array of RGB colors), optional
+            field: Nx3 array of field vectors, optional
         """
         if self.scene is None:
             return False
@@ -272,8 +276,10 @@ class Open3DRenderClient:
             if colors is not None:
                 if isinstance(colors, dict):
                     selected_colors = colors.get(self.color_mode, None)
-                    if selected_colors is not None:
-                        self.log.info(f"Using color mode '{self.color_mode}' with colors shape: {selected_colors.shape if selected_colors is not None else 'None'}")
+                    # if selected_colors is not None:
+                    #     col_sh = selected_colors.shape if selected_colors is not None else 'None'
+                    #     self.log.info(f"Using color mode '{self.color_mode}'"
+                    #                   f" with colors shape: {col_sh}")
                 else:
                     self.log.warning(f"Colors provided as array, ignoring color_mode '{self.color_mode}'. type={type(colors)}")
                     selected_colors = colors
@@ -283,8 +289,8 @@ class Open3DRenderClient:
 
             self.cloud.colors = o3d.utility.Vector3dVector(selected_colors)
 
-            if normals is not None:
-                self.cloud.normals = o3d.utility.Vector3dVector(normals)
+            if field is not None:
+                self.cloud.normals = o3d.utility.Vector3dVector(field)
 
             self.scene.add_geometry("cloud", self.cloud, self.material)
 
@@ -309,7 +315,12 @@ class Open3DRenderClient:
         if azimuth is not None:
             self.camera_azimuth = float(azimuth)
         if elevation is not None:
-            self.camera_elevation = float(np.clip(elevation, -89, 89))
+            #self.camera_elevation = float(np.clip(elevation, -89, 89))
+            # instead bring elevation to [-180..180) range by wrapping:
+            elev = float(elevation)
+            elev = np.clip(elev, -89.999, 89.999)
+            self.camera_elevation = elev
+
         if center is not None:
             self.camera_center = np.array(center, dtype=np.float64)
 
@@ -342,63 +353,61 @@ class Open3DRenderClient:
         self._camera_dirty = True  # Will update on next render
         return True
 
-    def _update_normals_lineset(self):
-        """Create/update LineSet for normal vectors visualization.
+    def _update_field_line_set(self):
+        """Create/update LineSet for field vectors visualization."""
 
-        Normals must be provided in frame data - they are NOT auto-estimated.
-        """
         if self.scene is None:
             return
 
-        # Remove existing normals geometry if present
-        if self.normals_lineset is not None:
+        # Remove existing fields geometry if present
+        if self.field_line_set is not None:
             try:
                 self.scene.remove_geometry("normals")
             except:
                 pass
-            self.normals_lineset = None
+            self.field_line_set = None
 
-        if not self.show_normals or self.cloud is None:
-            self._normals_dirty = False
+        if not self.show_field or self.cloud is None:
+            self._field_dirty = False
             return
 
-        # Normals must be provided in frame data
         if not self.cloud.has_normals():
-            self._normals_dirty = False
+            self._field_dirty = False
             return
 
         try:
             points = np.asarray(self.cloud.points)
-            normals = np.asarray(self.cloud.normals)
+            fields = np.asarray(self.cloud.normals)
 
-            if len(points) == 0 or len(normals) == 0:
-                self._normals_dirty = False
+            if len(points) == 0 or len(fields) == 0:
+                self._field_dirty = False
                 return
 
-            # Create line endpoints: from point to point + normal * size
+            # Create line endpoints: from point to point + field * size
             n_points = len(points)
-            endpoints = points + normals * self.normal_size
+            endpoints = points + fields * self.field_scale
 
             # Build LineSet
             all_points = np.vstack([points, endpoints])
             lines = np.array([[i, i + n_points] for i in range(n_points)])
 
-            self.normals_lineset = o3d.geometry.LineSet()
-            self.normals_lineset.points = o3d.utility.Vector3dVector(all_points)
-            self.normals_lineset.lines = o3d.utility.Vector2iVector(lines)
+            self.field_line_set = o3d.geometry.LineSet()
+            self.field_line_set.points = o3d.utility.Vector3dVector(all_points)
+            self.field_line_set.lines = o3d.utility.Vector2iVector(lines)
 
             # Set color (uniform grayscale)
-            gray = self.normal_color
+            gray = self.field_color
             colors = np.full((len(lines), 3), gray)
-            self.normals_lineset.colors = o3d.utility.Vector3dVector(colors)
+            self.field_line_set.colors = o3d.utility.Vector3dVector(colors)
 
             # Add to scene
-            self.scene.add_geometry("normals", self.normals_lineset, self.normals_material)
-            self._normals_dirty = False
+            self.scene.add_geometry("normals", self.field_line_set,
+                                    self.field_material)
+            self._field_dirty = False
 
         except Exception as e:
-            self.log.exception(f"Failed to create normals LineSet: {e}")
-            self._normals_dirty = False
+            self.log.exception(f"Failed to create field LineSet: {e}")
+            self._field_dirty = False
 
     def _apply_rendering_settings(self):
         """Apply rendering settings to the View object."""
@@ -427,17 +436,20 @@ class Open3DRenderClient:
             view.set_shadowing(self.shadowing, shadow_type)
 
             self._rendering_dirty = False
-            self.log.info(f"Rendering settings applied: MSAA={self.msaa_samples}, AA={self.antialiasing}")
+            self.log.info(f"Rendering settings applied:"
+                          f" MSAA={self.msaa_samples},"
+                          f" AA={self.antialiasing}")
 
         except Exception as e:
             self.log.exception(f"Failed to apply rendering settings: {e}")
             self._rendering_dirty = False
 
     def _query_point_at(self, x, y):
-        """Query point index at (x, y) by rendering an ID map.
+        """
+        Query point index at (x, y) by rendering an ID map.
 
         Returns point index or -1 if no point at that location.
-        ID map is only rendered on this specific request, not during normal rendering.
+        ID map is only rendered on this specific request, not during field rendering.
         All rendering settings are restored after the ID map render via try/finally.
         """
         if self.renderer is None or self.cloud is None:
@@ -470,7 +482,7 @@ class Open3DRenderClient:
 
             # Temporarily replace geometry
             self.scene.remove_geometry("cloud")
-            if self.normals_lineset is not None:
+            if self.field_line_set is not None:
                 try:
                     self.scene.remove_geometry("normals")
                 except:
@@ -506,9 +518,9 @@ class Open3DRenderClient:
                 self.scene.add_geometry("cloud", self.cloud, self.material)
             except:
                 pass
-            if self.normals_lineset is not None and self.show_normals:
+            if self.field_line_set is not None and self.show_field:
                 try:
-                    self.scene.add_geometry("normals", self.normals_lineset, self.normals_material)
+                    self.scene.add_geometry("normals", self.field_line_set, self.field_material)
                 except:
                     pass
 
@@ -588,18 +600,18 @@ class Open3DRenderClient:
 
         if self._frame_dirty and self.frames:
             frame = self.frames[self.current_frame_idx]
-            # Support both (xyz, colors) and (xyz, colors, normals) formats
+            # Support both (xyz, colors) and (xyz, colors, field) formats
             if len(frame) == 2:
                 xyz, colors = frame
-                normals = None
+                field = None
             else:
-                xyz, colors, normals = frame
-            self.set_points(xyz, colors, normals)
+                xyz, colors, field = frame
+            self.set_points(xyz, colors, field)
             self._frame_dirty = False
-            self._normals_dirty = True  # Need to rebuild normals for new frame
+            self._field_dirty = True  # Need to rebuild field for new frame
 
-        if self._normals_dirty:
-            self._update_normals_lineset()
+        if self._field_dirty:
+            self._update_field_line_set()
 
         if self._rendering_dirty:
             self._apply_rendering_settings()
@@ -640,18 +652,9 @@ class Open3DRenderClient:
         response = {'ok': False, 'client_id': self.client_id}
         self._total_handled += 1
 
-        if cmd == 'SET_POINTS':
-            xyz = np.array(request.get('xyz', [])).reshape(-1, 3)
-            colors = request.get('colors')
-            if colors is not None:
-                colors = np.array(colors).reshape(-1, 3)
-            response['ok'] = self.set_points(xyz, colors)
-
-        elif cmd == 'LOAD_FRAMES_FILE':
+        if cmd == 'LOAD_FRAMES_FILE':
             # Load frames from pickle file (fast transfer via shared filesystem)
-            # Frame format: list of (xyz, colors) or (xyz, colors, normals) tuples
-            import pickle
-            import os
+            # Frame format: list of (xyz, colors) or (xyz, colors, field) tuples
             relative_path = request.get('path', '')
             script_dir = os.path.dirname(os.path.abspath(__file__))
             file_path = os.path.join(script_dir, relative_path)
@@ -662,13 +665,13 @@ class Open3DRenderClient:
                 self.current_frame_idx = 0
                 if self.frames:
                     frame = self.frames[0]
-                    # Support both (xyz, colors) and (xyz, colors, normals) formats
+                    # Support both (xyz, colors) and (xyz, colors, field) formats
                     if len(frame) == 2:
                         xyz, colors = frame
-                        normals = None
+                        field = None
                     else:
-                        xyz, colors, normals = frame
-                    self.set_points(xyz, colors, normals)
+                        xyz, colors, field = frame
+                    self.set_points(xyz, colors, field)
                 self.log.info(f"Loaded {len(self.frames)} frames from file")
                 response['ok'] = True
                 response['frame_count'] = len(self.frames)
@@ -710,28 +713,28 @@ class Open3DRenderClient:
         elif cmd == 'SET_PROJECTION':
             response['ok'] = self.set_projection(request.get('perspective', True))
 
-        elif cmd == 'SET_SHOW_NORMALS':
-            self.show_normals = request.get('show', False)
-            self._normals_dirty = True
+        elif cmd == 'SET_SHOW_FIELD':
+            self.show_field = request.get('show', False)
+            self._field_dirty = True
             response['ok'] = True
 
-        elif cmd == 'SET_NORMAL_SIZE':
-            self.normal_size = float(request.get('size', 0.1))
-            if self.show_normals:
-                self._normals_dirty = True
+        elif cmd == 'SET_FIELD_SCALE':
+            self.field_scale = float(request.get('size', 0.1))
+            if self.show_field:
+                self._field_dirty = True
             response['ok'] = True
 
-        elif cmd == 'SET_NORMAL_COLOR':
-            self.normal_color = float(request.get('gray', 0.8))
-            if self.show_normals:
-                self._normals_dirty = True
+        elif cmd == 'SET_FIELD_COLOR':
+            self.field_color = float(request.get('gray', 0.8))
+            if self.show_field:
+                self._field_dirty = True
             response['ok'] = True
 
-        elif cmd == 'SET_LINE_WIDTH':
-            self.line_width = float(request.get('width', 0.5))
-            self.normals_material.line_width = self.line_width
-            if self.show_normals:
-                self._normals_dirty = True
+        elif cmd == 'SET_FIELD_LINE_WIDTH':
+            self.field_line_width = float(request.get('width', 0.5))
+            self.field_material.line_width = self.field_line_width
+            if self.show_field:
+                self._field_dirty = True
             response['ok'] = True
 
         elif cmd == 'SET_COLOR_MODE':
@@ -875,7 +878,6 @@ class Open3DRenderClient:
             except Exception as e:
                 self.log.exception(f"Error: {e}")
 
-
         self.shutdown()
 
 
@@ -930,7 +932,6 @@ class Open3DRenderClient:
 def setup_logger(client_id):
     """Setup file logger for this client with immediate flushing."""
     # Use absolute path accessible from both WSL and Windows
-    import os
     script_dir = os.path.dirname(os.path.abspath(__file__))
     log_file = os.path.join(script_dir, f"log_cl_{client_id}.log")
 
@@ -976,7 +977,7 @@ def main():
     logger = setup_logger(args.id)
 
     logger.info("=" * 60)
-    logger.info(f"Open3D ZMQ Render Client v3.6 (ID: {args.id})")
+    logger.info(f"Open3D ZMQ Render Client v3.7 (ID: {args.id})")
     logger.info("=" * 60)
     logger.info(f"Open3D version: {o3d.__version__}")
     logger.info(f"Connecting to: {args.host}:{args.port}")

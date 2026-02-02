@@ -11,11 +11,13 @@ v3.7.qt_zmq - Host mode (spawns and manages clients)
 """
 
 import sys
+import os
 import time
 import subprocess
 import re
 import math
-from dataclasses import field
+import json
+import argparse
 
 import numpy as np
 import zmq
@@ -27,7 +29,6 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage, QIntValidator
 
-import random
 import mndv_3_7_data as nd_data
 
 
@@ -60,8 +61,7 @@ def get_wsl_host_ip():
 
 # Config
 DEFAULT_PORT = 5555
-NUM_CLIENTS = 4
-N_POINTS = 50_000
+N_POINTS = 500
 WSL_SCRIPT_PATH = "/mnt/d/development/Transformer_MSU_scripts"
 
 # Slider constants
@@ -89,6 +89,7 @@ class ZMQHostThread(QThread):
             pass
 
         self.running = False
+        self.cleaning_up = False
         self.context = None
         self.socket = None
         self.clients = {}  # identity -> client_id
@@ -131,7 +132,6 @@ class ZMQHostThread(QThread):
 
                         try:
                             data = message.decode('utf-8')
-                            import json
                             msg = json.loads(data)
                             self._handle_message(identity, msg)
                         except Exception as e:
@@ -185,7 +185,6 @@ class ZMQHostThread(QThread):
 
     def _send_to_client(self, identity, cmd):
         """Send command to specific client."""
-        import json
         self.socket.send_multipart([identity, json.dumps(cmd).encode()])
 
         # Track in-flight commands
@@ -252,17 +251,21 @@ class ZMQHostThread(QThread):
         if client_id in self.in_flight:
             del self.in_flight[client_id]
 
+        if self.cleaning_up and len(self.clients) == 0:
+            self.running = False
+
     def stop(self):
         """Stop server."""
         # Send QUIT to all clients
         self.send_to_all({'cmd': 'QUIT'})
-        time.sleep(0.5)  # Give clients time to receive
-        self.running = False
+        self.cleaning_up = True
 
     def _cleanup(self):
         """Cleanup ZMQ."""
         if self.socket:
             self.socket.close()
+
+        time.sleep(0.5)
         if self.context:
             self.context.term()
         print("[HOST] ZMQ cleaned up")
@@ -281,9 +284,9 @@ class ViewportWidget(QLabel):
         self.setScaledContents(True)
 
         # Camera state
-        self.camera_distance = 15.0
+        self.camera_distance = 6.0
         self.camera_azimuth = 0.0
-        self.camera_elevation = 30.0
+        self.camera_elevation = 0.0
         self.camera_center = [0.0, 0.0, 0.0]  # Pan target (x, y, z)
 
         # Mouse
@@ -412,7 +415,7 @@ class ViewportWidget(QLabel):
 
             self.camera_azimuth -= dx * 0.5
             self.camera_elevation += dy * 0.5
-            self.camera_elevation = np.clip(self.camera_elevation, -89, 89)
+            self.camera_elevation = np.clip(self.camera_elevation, -89.999, 89.999)
 
             self._camera_dirty = True
             self.request_render()
@@ -494,17 +497,15 @@ class ViewportWidget(QLabel):
 class MainWindow(QMainWindow):
     """Main window - ZMQ host with 2x2 viewport grid."""
 
-    def __init__(self, port=DEFAULT_PORT, num_clients=NUM_CLIENTS,
-                 initial_width=506, initial_height=431):
+    def __init__(self, port=DEFAULT_PORT):
         super().__init__()
         self.setWindowTitle("NDV Display (v3.7)")
         self.setGeometry(50, 50, 1400, 900)
 
         self.port = port
         self.num_clients = 0  # No clients initially - spawned on Generate
-        self.default_num_clients = num_clients  # Default for spinbox
-        self.initial_width = initial_width
-        self.initial_height = initial_height
+        self.initial_width = 100  # some dummy size, should be never used
+        self.initial_height = 100
 
         # WSL processes
         self.wsl_processes = []
@@ -561,41 +562,6 @@ class MainWindow(QMainWindow):
         self.zmq_thread.start()
         print("[HOST] Ready - click Generate to spawn clients")
 
-    def _spawn_wsl_clients(self):
-        """Spawn WSL client processes."""
-        print(f"[HOST] Spawning {self.num_clients} WSL clients...")
-
-        for i in range(self.num_clients):
-            cmd = [
-                "wsl",
-                "bash",
-                f"{WSL_SCRIPT_PATH}/mndv_3.7_cli_starter.sh",
-                str(i), str(self.initial_width), str(self.initial_height),
-                self.wsl_host_ip,
-            ] if self.wsl_host_ip is not None else [
-                "bash",
-                f"mndv_3.7_cli_starter.sh",
-                str(i), str(self.initial_width), str(self.initial_height)
-            ]
-
-            print(f"[HOST] Starting client {i}: {' '.join(cmd)}")
-
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
-            )
-            self.wsl_processes.append(proc)
-            # check for process errors:
-            time.sleep(0.5)  # Stagger startups
-            if proc.poll() is not None:
-                output, _ = proc.communicate(timeout=30)
-                print(f"[HOST] Client {i} failed to start. Output:\n{output.decode()}")
-
-
-        print(f"[HOST] Spawned {len(self.wsl_processes)} processes")
-
     def _rebuild_clients(self, num_heads):
         """Rebuild clients and viewports for new head count."""
         if num_heads == self.num_clients:
@@ -610,12 +576,12 @@ class MainWindow(QMainWindow):
             print(f"[HOST] Killing excess client {killed_id}")
             # Send QUIT command before terminating
             self.zmq_thread.send_command(killed_id, {'cmd': 'QUIT'})
-            # Remove from ZMQ tracking
-            self.zmq_thread.remove_client(killed_id)
-            time.sleep(0.2)
+            # Removed from ZMQ tracking when quit akn received
+
+            time.sleep(0.6)  # Give time to process quit
             try:
                 proc.terminate()
-                proc.wait(timeout=2)
+                proc.wait(timeout=5)
             except Exception as e:
                 print(f"[HOST] Error terminating client: {e}")
 
@@ -658,6 +624,16 @@ class MainWindow(QMainWindow):
         # Spawn additional clients if growing
         old_count = len(self.wsl_processes)
         self.num_clients = num_heads
+
+        # wait to let viewports initialize
+        time.sleep(0.3)
+
+        # get render dimensions
+        if num_heads > 0:
+            # take first vp
+            vp = self.viewports[0]
+            self.initial_width = vp.render_width
+            self.initial_height = vp.render_height
 
         for i in range(old_count, num_heads):
             cmd = [
@@ -724,6 +700,11 @@ class MainWindow(QMainWindow):
             else:
                 print(f"[HOST] Client {client_id}: No point at ({x},{y})")
                 self.point_label.setText(f"Point: -- (client {client_id})")
+        elif 'quit' in response:
+            print(f"[HOST] Client {client_id} acknowledged QUIT")
+            self.zmq_thread.remove_client(client_id)
+            self.status_label.setText(f"Clients: {len(self.zmq_thread.clients)}/{self.num_clients}")
+
         elif 'error' in response:
             print(f"[HOST] Client {client_id} error: {response['error']}")
 
@@ -743,20 +724,20 @@ class MainWindow(QMainWindow):
         is_perspective = self.perspective_checkbox.isChecked()
         self.zmq_thread.send_command(client_id, {'cmd': 'SET_PROJECTION', 'perspective': is_perspective})
 
-        # Normals settings
-        show_normals = self.show_field_checkbox.isChecked()
-        self.zmq_thread.send_command(client_id, {'cmd': 'SET_SHOW_NORMALS', 'show': show_normals})
+        # Vector field settings
+        show_field = self.show_field_checkbox.isChecked()
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_SHOW_FIELD', 'show': show_field})
 
-        normal_size = self.field_scale_slider.value() / 100.0
-        self.zmq_thread.send_command(client_id, {'cmd': 'SET_NORMAL_SIZE', 'size': normal_size})
+        field_scale = self.field_scale_slider.value() / 100.0
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_FIELD_SCALE', 'size': field_scale})
 
-        normal_gray = self.field_color_slider.value() / 100.0
-        self.zmq_thread.send_command(client_id, {'cmd': 'SET_NORMAL_COLOR', 'gray': normal_gray})
+        field_color = self.field_color_slider.value() / 100.0
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_FIELD_COLOR', 'gray': field_color})
 
         # Line width
         line_width_factor = 1. if is_perspective else 10.
         line_width = self.field_line_width_slider.value() / 100.0
-        self.zmq_thread.send_command(client_id, {'cmd': 'SET_LINE_WIDTH', 'width': line_width * line_width_factor})
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_FIELD_LINE_WIDTH', 'width': line_width * line_width_factor})
 
         # Rendering settings
         msaa_text = self.msaa_combo.currentText()
@@ -864,7 +845,7 @@ class MainWindow(QMainWindow):
 
         tab1_layout.addWidget(pc_group)
 
-        # Normals
+        # Fields
         field_group = QGroupBox("Vector Field")
         field_layout = QVBoxLayout()
         field_group.setLayout(field_layout)
@@ -1063,7 +1044,7 @@ class MainWindow(QMainWindow):
         # Row 1: Heads, Points
         row1 = QHBoxLayout()
         row1.addWidget(QLabel("Heads:"))
-        self.heads_input = QLineEdit(str(self.default_num_clients))
+        self.heads_input = QLineEdit(str(max(self.num_clients, 2)))
         self.heads_input.setValidator(QIntValidator(0, 999))
         self.heads_input.setFixedWidth(50)
         row1.addWidget(self.heads_input)
@@ -1083,12 +1064,12 @@ class MainWindow(QMainWindow):
         self.dims_input.setFixedWidth(40)
         row2.addWidget(self.dims_input)
         row2.addWidget(QLabel("Rots:"))
-        self.n_rot_input = QLineEdit("5")
+        self.n_rot_input = QLineEdit("10")
         self.n_rot_input.setValidator(QIntValidator(1, 100))
         self.n_rot_input.setFixedWidth(30)
         row2.addWidget(self.n_rot_input)
         row2.addWidget(QLabel("Steps:"))
-        self.n_steps_input = QLineEdit("60")
+        self.n_steps_input = QLineEdit("180")
         self.n_steps_input.setValidator(QIntValidator(1, 360))
         self.n_steps_input.setFixedWidth(40)
         row2.addWidget(self.n_steps_input)
@@ -1202,25 +1183,25 @@ class MainWindow(QMainWindow):
         self._render_all()
 
     def _on_show_field_changed(self, state):
-        """Handle show normals checkbox."""
+        """Handle show field checkbox."""
         show = (state == Qt.CheckState.Checked.value)
-        self.zmq_thread.send_to_all({'cmd': 'SET_SHOW_NORMALS', 'show': show})
+        self.zmq_thread.send_to_all({'cmd': 'SET_SHOW_FIELD', 'show': show})
         self._render_all()
 
     def _on_field_scale_changed(self, value):
-        """Handle normal size slider change."""
+        """Handle field size slider change."""
         # Slider range 1-200 maps to 0.01x-2.0x
         size = value / 100.0
         self.field_scale_label.setText(f"{size:.2f}x")
-        self.zmq_thread.send_to_all({'cmd': 'SET_NORMAL_SIZE', 'size': size})
+        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_SCALE', 'size': size})
         self._render_all()
 
     def _on_field_color_changed(self, value):
-        """Handle normal color slider change."""
+        """Handle field color slider change."""
         # Slider range 0-100 maps to 0.0-1.0 grayscale
         gray = value / 100.0
         self.field_color_label.setText(f"{gray:.2f}")
-        self.zmq_thread.send_to_all({'cmd': 'SET_NORMAL_COLOR', 'gray': gray})
+        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_COLOR', 'gray': gray})
         self._render_all()
 
     def _on_field_line_width_changed(self, value):
@@ -1230,7 +1211,7 @@ class MainWindow(QMainWindow):
         line_width_factor = 1. if is_perspective else 10.
         width = value / 100.0
         self.field_line_width_label.setText(f"{width:.2f}")
-        self.zmq_thread.send_to_all({'cmd': 'SET_LINE_WIDTH', 'width': width * line_width_factor})
+        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_LINE_WIDTH', 'width': width * line_width_factor})
         self._render_all()
 
     def _on_rendering_changed(self, _=None):
@@ -1310,9 +1291,9 @@ class MainWindow(QMainWindow):
 
     def _reset_view(self):
         """Reset all viewports to default camera position."""
-        default_distance = 15.0
+        default_distance = 6.0
         default_azimuth = 0.0
-        default_elevation = 30.0
+        default_elevation = 0.0
         default_center = [0.0, 0.0, 0.0]
 
         for vp in self.viewports:
@@ -1377,7 +1358,7 @@ class MainWindow(QMainWindow):
             return None  # User cancelled
 
         # Generate and save Nd data (with all color modes pre-computed)
-        data = nd_data.create_nd_data(num_heads, n, d, base_seed=42)
+        data = nd_data.generate_nd_data(num_heads, n, d, base_seed=42)
         nd_data.save_nd_data(file_path, data)
 
         print(f"[HOST] Saved Nd data to {file_path}: {num_heads} heads, {n} samples, {d} dims")
@@ -1398,7 +1379,6 @@ class MainWindow(QMainWindow):
         Args:
             file_path: Path to Nd data pickle file
         """
-        import os
 
         # Load and validate data
         try:
@@ -1445,6 +1425,8 @@ class MainWindow(QMainWindow):
                 time.sleep(0.1)
                 if len(self.zmq_thread.clients) >= num_heads:
                     break
+                if self.zmq_thread.cleaning_up:
+                    break
                 if i % 100 == 99:
                     print(f"[HOST] Still waiting... {len(self.zmq_thread.clients)}/{num_heads} clients connected")
             print(f"[HOST] {len(self.zmq_thread.clients)} clients connected")
@@ -1458,8 +1440,6 @@ class MainWindow(QMainWindow):
         Generates one projection file per (head, norm_mode) combination.
         Then loads the currently selected norm mode.
         """
-        import os
-
         if self.loaded_data is None:
             print("[HOST] No data loaded, cannot rebuild frames")
             return
@@ -1486,7 +1466,7 @@ class MainWindow(QMainWindow):
             print(f"[HOST] Processing head {head_idx}...")
 
             x_nd = head_data['points']
-            normals_nd = head_data['normals']
+            f_nd = head_data['fields']
 
             # Generate projection for each norm type
             for norm_mode in all_norms:
@@ -1501,16 +1481,15 @@ class MainWindow(QMainWindow):
                     continue  # Skip existing
 
                 # Normalize Nd data BEFORE projection (points get offset+scale, normals get scale only)
-                x_nd_norm, normals_nd_norm = nd_data.normalize_nd_data(x_nd, normals_nd, norm_mode)
+                x_nd_norm, f_nd_norm = nd_data.normalize_nd_data(x_nd, f_nd, norm_mode)
 
                 # Project normalized Nd -> 3D frames
                 print(f"[HOST] Projecting head {head_idx} with norm={norm_mode}...")
-                frames = nd_data.project_to_frames(x_nd_norm, normals_nd_norm, n_rot, n_steps,
+                frames = nd_data.project_to_frames(x_nd_norm, f_nd_norm,
+                                                   n_rot, n_steps,
                                                    colors_dict)
 
                 # Write to norm-specific pickle file
-
-
 
                 nd_data.save_frames(pickle_path, frames)
                 print(f"[HOST] Saved {relative_path}")
@@ -1555,37 +1534,6 @@ class MainWindow(QMainWindow):
         if self.loaded_data is not None:
             self._load_norm_frames()
 
-    def _hsv_to_rgb_array(self, hue, n):
-        """Generate Nx3 RGB colors with given hue and random saturation/value."""
-        # Random saturation (0.5-1.0) and value (0.6-1.0) for variety
-        s = np.random.rand(n) * 0.5 + 0.5
-        v = np.random.rand(n) * 0.4 + 0.6
-
-        # HSV to RGB conversion
-        h = np.full(n, hue * 6)  # hue in [0, 6)
-        i = h.astype(int) % 6
-        f = h - i
-        p = v * (1 - s)
-        q = v * (1 - f * s)
-        t = v * (1 - (1 - f) * s)
-
-        rgb = np.zeros((n, 3), dtype=np.float32)
-        mask0 = (i == 0)
-        mask1 = (i == 1)
-        mask2 = (i == 2)
-        mask3 = (i == 3)
-        mask4 = (i == 4)
-        mask5 = (i == 5)
-
-        rgb[mask0] = np.stack([v[mask0], t[mask0], p[mask0]], axis=1)
-        rgb[mask1] = np.stack([q[mask1], v[mask1], p[mask1]], axis=1)
-        rgb[mask2] = np.stack([p[mask2], v[mask2], t[mask2]], axis=1)
-        rgb[mask3] = np.stack([p[mask3], q[mask3], v[mask3]], axis=1)
-        rgb[mask4] = np.stack([t[mask4], p[mask4], v[mask4]], axis=1)
-        rgb[mask5] = np.stack([v[mask5], p[mask5], q[mask5]], axis=1)
-
-        return rgb
-
     def _render_all(self):
         """Request render from all clients."""
         for vp in self.viewports:
@@ -1617,28 +1565,20 @@ class MainWindow(QMainWindow):
 
 
 def main():
-    import argparse
 
     parser = argparse.ArgumentParser(description='NDV Display Host')
     parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='ZMQ port')
-    parser.add_argument('--clients', type=int, default=NUM_CLIENTS, help='Number of clients')
-    parser.add_argument('--width', type=int, default=506, help='Initial render width')
-    parser.add_argument('--height', type=int, default=431, help='Initial render height')
     args = parser.parse_args()
 
     print("=" * 60)
     print("NDV Display Host v3.7")
     print("=" * 60)
     print(f"Port: {args.port}")
-    print(f"Clients: {args.clients}")
     print()
 
     app = QApplication(sys.argv)
     window = MainWindow(
-        port=args.port,
-        num_clients=args.clients,
-        initial_width=args.width,
-        initial_height=args.height
+        port=args.port
     )
     window.show()
 
@@ -1651,4 +1591,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        pass
+
