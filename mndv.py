@@ -550,6 +550,7 @@ class MainWindow(QMainWindow):
 
         # Auto-FPS mode: track which clients have rendered current frame
         self._auto_fps_pending = set()  # client_ids awaiting render completion
+        self._auto_fps_images = {}  # client_id -> (img_bytes, shape, render_ms)
 
         # Frame index throttling - max one SET_FRAME_INDEX per 50ms
         self._frame_idx_timer = QTimer()
@@ -702,17 +703,26 @@ class MainWindow(QMainWindow):
 
     def _on_image_received(self, client_id, img_bytes, shape, render_ms):
         """Handle received image."""
-        if 0 <= client_id < len(self.viewports):
-            self.viewports[client_id].set_image(img_bytes, shape, render_ms)
-            self.timing_label.setText(f"Client {client_id}: {render_ms:.1f}ms")
-
-        # Auto-FPS: advance frame when all clients have rendered
+        # Auto-FPS: buffer images, update all viewports together when last arrives
         if self._auto_fps_pending:
+            self._auto_fps_images[client_id] = (img_bytes, shape, render_ms)
             self._auto_fps_pending.discard(client_id)
             if not self._auto_fps_pending:
-                # All clients rendered - advance to next frame
+                # All clients rendered - update all viewports at once
+                max_ms = 0.0
+                for cid, (img, shp, ms) in self._auto_fps_images.items():
+                    if 0 <= cid < len(self.viewports):
+                        self.viewports[cid].set_image(img, shp, ms)
+                    max_ms = max(max_ms, ms)
+                self.timing_label.setText(f"All: {max_ms:.1f}ms")
+                self._auto_fps_images.clear()
+                # Advance to next frame
                 self._auto_fps_pending = set(range(self.num_clients))
                 self._advance_frame()
+        elif 0 <= client_id < len(self.viewports):
+            # Normal mode: update immediately
+            self.viewports[client_id].set_image(img_bytes, shape, render_ms)
+            self.timing_label.setText(f"Client {client_id}: {render_ms:.1f}ms")
 
     def _on_response_received(self, client_id, response):
         """Handle response from client."""
@@ -1294,6 +1304,15 @@ class MainWindow(QMainWindow):
         self.zmq_thread.send_to_all(self._build_rendering_cmd())
         self._render_all()
 
+    def _flush_auto_fps_images(self):
+        """Display any buffered auto-fps images and clear state."""
+        # Display buffered images
+        for cid, (img, shp, ms) in self._auto_fps_images.items():
+            if 0 <= cid < len(self.viewports):
+                self.viewports[cid].set_image(img, shp, ms)
+        self._auto_fps_images.clear()
+        self._auto_fps_pending.clear()
+
     def _on_auto_play_changed(self, state):
         """Handle auto-play toggle."""
         if state == Qt.CheckState.Checked.value:
@@ -1308,7 +1327,7 @@ class MainWindow(QMainWindow):
                 self.animation_timer.start(interval)
         else:
             self.animation_timer.stop()
-            self._auto_fps_pending.clear()
+            self._flush_auto_fps_images()
 
     def _on_auto_fps_changed(self, state):
         """Handle auto-FPS toggle."""
@@ -1323,7 +1342,7 @@ class MainWindow(QMainWindow):
                 self._auto_fps_pending = set(range(self.num_clients))
                 self._advance_frame()
             else:
-                self._auto_fps_pending.clear()
+                self._flush_auto_fps_images()
                 fps = self.fps_slider.value()
                 interval = int(1000 / fps)
                 self.animation_timer.start(interval)
