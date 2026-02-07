@@ -213,7 +213,7 @@ python mndv.py
 
 **Windows (Qt Host):**
 ```bash
-mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt6 open3d pyzmq 
+mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt6 open3d pyzmq scikit-learn umap-learn
 ```
 
 **WSL (Render Clients):**
@@ -224,6 +224,17 @@ uv sync
 ```
 
 Tested: Python 3.12, NumPy 2.4, Open3D 0.19, PyQt6 6.x, pyzmq 26.x
+
+## Ussage
+```bash
+mamba activate mursvis_3.12
+m.bat
+```
+
+Use port to run multiple instances on the same machine 
+(e.g., for comparing different datasets side by side) - just make sure to use different ports for each instance.
+
+
 
 ## Files
 

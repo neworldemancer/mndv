@@ -70,7 +70,7 @@ If yes, the rest is implementation details.
 
 ## Cheat-sheet
 
-tag -a v3.7 -m "Release v3.7"
+git tag -a v3.7 -m "Release v3.7"
 
 git remote add origin git@github.com:neworldemancer/mndv.git
 git branch -M main

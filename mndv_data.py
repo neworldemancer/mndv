@@ -159,15 +159,14 @@ def project_to_frames(x_nd: np.ndarray, f_nd:np.ndarray|None,
 
 
 def reconstruct_frames(ds, colors):
-    """Convert datatour output dict to list of (xyz, colors, normals) frames.
+    """Convert datatour output dict to list of frames.
 
     Args:
-        ds: datatour output dict with keys 't', 'x', 'y', 'z', 'u', 'v', (optionally 'uvz')
+        ds: datatour output dict with keys 't', 'x', 'y', 'z', and optionally 'u', 'v', 'uvz'
         colors: Dict of color_mode -> (n_samples, 3) colors, or single array for backwards compat
-        scale: Scale factor for xyz positions
 
     Returns:
-        List of (xyz, colors, normals) tuples
+        List of (xyz, colors) tuples if no vectors, or (xyz, colors, normals) tuples if vectors present
     """
     # Handle both dict and single array for colors
     if not isinstance(colors, dict):
@@ -180,29 +179,32 @@ def reconstruct_frames(ds, colors):
     x_all = np.asarray(ds['x']).reshape(n_frames, n_samples)
     y_all = np.asarray(ds['y']).reshape(n_frames, n_samples)
     z_all = np.asarray(ds['z']).reshape(n_frames, n_samples)
-    u_all = np.asarray(ds['u']).reshape(n_frames, n_samples)
-    v_all = np.asarray(ds['v']).reshape(n_frames, n_samples)
-    if 'uvz' in ds:
-        uvz_all = np.asarray(ds['uvz']).reshape(n_frames, n_samples)
-    else:
-        uvz_all = np.zeros((n_frames, n_samples))
+
+    # Check if vector field data exists
+    has_vectors = 'u' in ds and 'v' in ds
+    if has_vectors:
+        u_all = np.asarray(ds['u']).reshape(n_frames, n_samples)
+        v_all = np.asarray(ds['v']).reshape(n_frames, n_samples)
+        if 'uvz' in ds:
+            uvz_all = np.asarray(ds['uvz']).reshape(n_frames, n_samples)
+        else:
+            uvz_all = np.zeros((n_frames, n_samples))
 
     frames = []
     for i in range(n_frames):
         # Projected positions
         xyz = np.column_stack([x_all[i], y_all[i], z_all[i]])
 
-        # Projected normals (normalized to unit length)
-        normals = np.column_stack([u_all[i], v_all[i], uvz_all[i]])
-        norms = np.linalg.norm(normals, axis=1, keepdims=True)
-        norms[norms < 1e-6] = 1.0
-        normals = normals / norms
-
         # Compute colors for this frame
         frame_colors = deepcopy(colors)
         frame_colors['z_depth'] = z_depth_colormap(z_all[i])
 
-        frames.append((xyz.astype(np.float64), frame_colors, normals.astype(np.float64)))
+        if has_vectors:
+            # Projected vectors
+            normals = np.column_stack([u_all[i], v_all[i], uvz_all[i]])
+            frames.append((xyz.astype(np.float64), frame_colors, normals.astype(np.float64)))
+        else:
+            frames.append((xyz.astype(np.float64), frame_colors))
 
     return frames
 

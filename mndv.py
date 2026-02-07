@@ -20,7 +20,7 @@ import pathlib as pl
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QHBoxLayout, QGridLayout, QLabel, QPushButton,
                              QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget,
-                             QLineEdit, QFileDialog)
+                             QLineEdit, QFileDialog, QSizePolicy)
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage, QIntValidator
 
@@ -107,6 +107,7 @@ class ZMQHostThread(QThread):
     client_registered = pyqtSignal(int, int, int)  # client_id, width, height
     image_received = pyqtSignal(int, bytes, tuple, float)  # client_id, data, shape, render_ms
     response_received = pyqtSignal(int, dict)  # client_id, response
+    port_bound = pyqtSignal(int)  # Emits actual port after successful bind
 
     def __init__(self, port=DEFAULT_PORT):
         super().__init__()
@@ -138,8 +139,20 @@ class ZMQHostThread(QThread):
 
         self.socket.setsockopt(zmq.SNDHWM, 0)  # No send high-water mark
         self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
-        self.socket.bind(f"tcp://{self.ip}:{self.port}")
 
+        # Try binding, incrementing port if in use
+        max_attempts = 1000
+        for attempt in range(max_attempts):
+            try:
+                self.socket.bind(f"tcp://{self.ip}:{self.port}")
+                break
+            except zmq.ZMQError as e:
+                if e.errno == zmq.EADDRINUSE and attempt < max_attempts - 1:
+                    self.port += 1
+                else:
+                    raise
+
+        self.port_bound.emit(self.port)
         log.info(f" ZMQ ROUTER listening on port {self.port}")
 
         self.running = True
@@ -535,6 +548,9 @@ class MainWindow(QMainWindow):
         self.animation_timer = QTimer()
         self.animation_timer.timeout.connect(self._advance_frame)
 
+        # Auto-FPS mode: track which clients have rendered current frame
+        self._auto_fps_pending = set()  # client_ids awaiting render completion
+
         # Frame index throttling - max one SET_FRAME_INDEX per 50ms
         self._frame_idx_timer = QTimer()
         self._frame_idx_timer.setSingleShot(True)
@@ -548,6 +564,7 @@ class MainWindow(QMainWindow):
         self.zmq_thread.client_registered.connect(self._on_client_registered)
         self.zmq_thread.image_received.connect(self._on_image_received)
         self.zmq_thread.response_received.connect(self._on_response_received)
+        self.zmq_thread.port_bound.connect(self._on_port_bound)
 
         # Setup UI
         central = QWidget()
@@ -650,7 +667,7 @@ class MainWindow(QMainWindow):
                 "bash",
                 f"{WSL_SCRIPT_PATH}/mndv_cli_starter.sh",
                 str(i), str(self.initial_width), str(self.initial_height),
-                self.wsl_host_ip,
+                self.wsl_host_ip, str(self.port),
             ]
             log.info(f" Starting client {i}: {' '.join(cmd)}")
 
@@ -672,6 +689,12 @@ class MainWindow(QMainWindow):
         """Send command to specific client."""
         self.zmq_thread.send_command(client_id, cmd)
 
+    def _on_port_bound(self, port: int):
+        """Update port when ZMQ binds to a different port."""
+        if port != self.port:
+            log.info(f" Port {self.port} in use, bound to {port}")
+            self.port = port
+
     def _on_client_registered(self, client_id, width, height):
         """Handle client registration."""
         log.info(f" Client {client_id} ready ({width}x{height})")
@@ -682,6 +705,14 @@ class MainWindow(QMainWindow):
         if 0 <= client_id < len(self.viewports):
             self.viewports[client_id].set_image(img_bytes, shape, render_ms)
             self.timing_label.setText(f"Client {client_id}: {render_ms:.1f}ms")
+
+        # Auto-FPS: advance frame when all clients have rendered
+        if self._auto_fps_pending:
+            self._auto_fps_pending.discard(client_id)
+            if not self._auto_fps_pending:
+                # All clients rendered - advance to next frame
+                self._auto_fps_pending = set(range(self.num_clients))
+                self._advance_frame()
 
     def _on_response_received(self, client_id, response):
         """Handle response from client."""
@@ -704,8 +735,20 @@ class MainWindow(QMainWindow):
             idx = response['point_index']
             x, y = response.get('query_x', 0), response.get('query_y', 0)
             if idx >= 0:
-                log.info(f" Client {client_id}: Point at ({x},{y}) = index {idx}")
-                self.point_label.setText(f"Point: {idx} (client {client_id})")
+                # Build label info string
+                label_info = ""
+                if hasattr(self, 'loaded_data') and self.loaded_data:
+                    labels = self.loaded_data.get('labels', {})
+                    if labels:
+                        label_parts = []
+                        for label_name, label_vals in labels.items():
+                            if idx < len(label_vals):
+                                label_parts.append(f"{label_name}={label_vals[idx]}")
+                        if label_parts:
+                            label_info = " [" + ", ".join(label_parts) + "]"
+
+                log.info(f" Client {client_id}: Point at ({x},{y}) = index {idx}{label_info}")
+                self.point_label.setText(f"Point: {idx}{label_info} (client {client_id})")
             else:
                 log.info(f" Client {client_id}: No point at ({x},{y})")
                 self.point_label.setText(f"Point: -- (client {client_id})")
@@ -831,8 +874,8 @@ class MainWindow(QMainWindow):
         self.color_mode_combo = QComboBox()
         self.color_mode_combo.addItems(["point_id", "z_depth"])  # Default options, updated on load
         self.color_mode_combo.currentIndexChanged.connect(self._on_color_mode_changed)
-        color_row.addWidget(self.color_mode_combo)
-        color_row.addStretch()
+        self.color_mode_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        color_row.addWidget(self.color_mode_combo, 1)
         pc_layout.addLayout(color_row)
 
         # Normalization selector
@@ -842,8 +885,8 @@ class MainWindow(QMainWindow):
         self.norm_mode_combo.addItems(nd_data.get_available_norms())
         self.norm_mode_combo.setCurrentText('cube')
         self.norm_mode_combo.currentIndexChanged.connect(self._on_norm_mode_changed)
-        norm_row.addWidget(self.norm_mode_combo)
-        norm_row.addStretch()
+        self.norm_mode_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        norm_row.addWidget(self.norm_mode_combo, 1)
         pc_layout.addLayout(norm_row)
 
         pc_layout.addWidget(QLabel("Point Size:"))
@@ -908,6 +951,10 @@ class MainWindow(QMainWindow):
         self.auto_play_checkbox = QCheckBox("Auto Play")
         self.auto_play_checkbox.stateChanged.connect(self._on_auto_play_changed)
         anim_layout.addWidget(self.auto_play_checkbox)
+
+        self.auto_fps_checkbox = QCheckBox("Auto FPS")
+        self.auto_fps_checkbox.stateChanged.connect(self._on_auto_fps_changed)
+        anim_layout.addWidget(self.auto_fps_checkbox)
 
         anim_layout.addWidget(QLabel("Speed (FPS):"))
         self.fps_slider = QSlider(Qt.Orientation.Horizontal)
@@ -1250,16 +1297,41 @@ class MainWindow(QMainWindow):
     def _on_auto_play_changed(self, state):
         """Handle auto-play toggle."""
         if state == Qt.CheckState.Checked.value:
-            fps = self.fps_slider.value()
-            interval = int(1000 / fps)
-            self.animation_timer.start(interval)
+            if self.auto_fps_checkbox.isChecked():
+                # Auto-FPS mode: trigger first frame, rest follows on render complete
+                self._auto_fps_pending = set(range(self.num_clients))
+                self._advance_frame()
+            else:
+                # Fixed FPS mode: use timer
+                fps = self.fps_slider.value()
+                interval = int(1000 / fps)
+                self.animation_timer.start(interval)
         else:
             self.animation_timer.stop()
+            self._auto_fps_pending.clear()
+
+    def _on_auto_fps_changed(self, state):
+        """Handle auto-FPS toggle."""
+        auto_fps = state == Qt.CheckState.Checked.value
+        # Disable FPS slider when auto-fps is on
+        self.fps_slider.setEnabled(not auto_fps)
+        self.fps_label.setEnabled(not auto_fps)
+        # Switch mode if auto-play is active
+        if self.auto_play_checkbox.isChecked():
+            if auto_fps:
+                self.animation_timer.stop()
+                self._auto_fps_pending = set(range(self.num_clients))
+                self._advance_frame()
+            else:
+                self._auto_fps_pending.clear()
+                fps = self.fps_slider.value()
+                interval = int(1000 / fps)
+                self.animation_timer.start(interval)
 
     def _on_fps_changed(self, value):
         """Handle FPS slider change."""
         self.fps_label.setText(f"{value} FPS")
-        if self.auto_play_checkbox.isChecked():
+        if self.auto_play_checkbox.isChecked() and not self.auto_fps_checkbox.isChecked():
             interval = int(1000 / value)
             self.animation_timer.setInterval(interval)
 

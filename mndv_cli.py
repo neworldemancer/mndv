@@ -361,6 +361,7 @@ class Open3DRenderClient:
             return
 
         if not self.cloud.has_normals():
+            self.log.info("Field visualization requested but no field data available")
             self._field_dirty = False
             return
 
