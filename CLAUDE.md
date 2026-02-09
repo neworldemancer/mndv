@@ -93,7 +93,7 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
   - `mndv_cli_starter.sh` - Helper script to launch WSL clients
 
 ### v3.7 - N-Dimensional Visualization (datatour)
-- **Status**: Development (Jan 2026)
+- **Status**: Development (Jan-Feb 2026)
 - N-dimensional point cloud visualization via datatour projections
 - Projects Nd points to animated 3D frame sequences
 - Color modes: point_id, random, z_depth, label-based, one-vs-rest
@@ -101,11 +101,14 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
 - Pre-generates all norm projections for instant switching
 - Save/Load Nd data files (pickle format)
 - UI tabs: Display, View, Data
+- Auto-increment ZMQ port on bind failure (up to 1000 attempts)
+- Auto FPS mode: next frame triggers immediately on render complete (max throughput)
 - Files:
   - `mndv.py` - Windows Qt host with datatour integration
   - `mndv_data.py` - Data generation and I/O module
   - `mndv_cli.py` - WSL render client
   - `mndv_cli_starter.sh` - Helper script to launch WSL clients
+  - `m.bat` / `m.sh` - Quick launch scripts with env activation
 
 ## Architecture
 
@@ -224,6 +227,8 @@ mndv.py              # Qt host with datatour integration
 mndv_data.py         # Data generation and I/O module
 mndv_cli.py          # WSL render client (same as v3.6.1)
 mndv_cli_starter.sh  # Helper script to launch WSL clients
+m.bat                # Quick launch (Windows cmd, activates conda)
+m.sh                 # Quick launch (Git Bash, activates conda)
 
 # Runtime
 temp/frames_h*.pkl       # v3.6: Frame data per head
@@ -270,6 +275,17 @@ logs/log_cl_*.log        # Client & server logs for debugging
 **Multi-head data generation:**
 - Generates separate `temp/frames_h{i}.pkl` per head
 - Each head has rotated point distribution for visual distinction
+
+**ZMQ port auto-increment:**
+- If default port (5555) is in use, automatically tries next port
+- Up to 1000 attempts before failing
+- `port_bound` signal notifies MainWindow of actual port for client spawning
+
+**Auto FPS animation mode:**
+- Checkbox next to Auto Play; disables FPS slider when enabled
+- Buffers incoming images, updates all viewports simultaneously when last arrives
+- Triggers next frame immediately on completion (maximum throughput)
+- Graceful flush of buffered images when toggling off
 
 ## Development History
 

@@ -1,0 +1,66 @@
+# Unified Dataset Generator Configuration
+# Generates N-dimensional embeddings with zoom vectors for MNDV Display
+
+output_dir: "."
+n_samples: 10000
+seed: 42
+zoom_factor: 1.1  # 10% zoom for creating zoom vectors
+
+# Save sample subsets for manual inspection ({dataset}_samples.pkl)
+save_samples: true
+
+# Directory for saved neural network weights
+models_dir: "models"
+
+# Directory for log files (also configurable via --log-dir)
+log_dir: "logs"
+
+datasets:
+  mnist:
+    enabled: true
+    openml_name: "mnist_784"
+    label_name: "digit"
+    image_size: 28
+
+  fmnist:
+    enabled: true
+    openml_name: "Fashion-MNIST"
+    label_name: "class"
+    image_size: 28
+
+models:
+  pca10:
+    enabled: true
+    type: "pca"
+    n_components: 10
+
+  umap10:
+    enabled: true
+    type: "umap"
+    n_components: 10
+    n_neighbors: 50
+    min_dist: 0.1
+
+  fcn10:
+    enabled: true
+    type: "fcn"
+    name: "base"  # Weights saved as fcn_base_{dataset}.pt
+    n_components: 10
+    # Architecture: 784 -> 1500 -> 128 -> 10 -> 10 (logits)
+    hidden: [1500, 128, 10]
+    activation: "gelu"
+    epochs: 10
+    batch_size: 128
+    lr: 0.001
+
+  cnn10:
+    enabled: true
+    type: "cnn"
+    name: "base"  # Weights saved as cnn_base_{dataset}.pt
+    n_components: 10
+    # Architecture: 1@28 -> 32@14 -> 64@7 -> 128@3 -> 10@3 -> GAP -> 10 (logits)
+    channels: [32, 64, 128, 10]
+    activation: "gelu"  # gelu or relu
+    epochs: 25
+    batch_size: 128
+    lr: 0.001

@@ -248,7 +248,8 @@ def generate_nd_data(num_heads:int, n_samples:int, n_dims:int,
 
 def create_nd_data(points_hsc: np.ndarray | list[np.ndarray],
                    fields_hsc: np.ndarray | list[np.ndarray] | None=None,
-                   labels: dict[str, list[int]]|None=None
+                   labels: dict[str, list[int]]|None=None,
+                   samples_file: str|None=None
                    ):
     """
     Create Nd data dict from given points, normals and labels.
@@ -261,6 +262,8 @@ def create_nd_data(points_hsc: np.ndarray | list[np.ndarray],
         fields_hsc: (n_heads, n_samples, n_dims) array of Nd normals (optional)
         labels: Optional dict of label_name -> list of int labels ("class")
             (length n_samples)
+        samples_file: Optional filename of raw samples file (in same directory)
+            for manual inspection of original data
     """
 
     n_heads = len(points_hsc)
@@ -278,6 +281,7 @@ def create_nd_data(points_hsc: np.ndarray | list[np.ndarray],
         'labels': labels if labels is not None else {},
         'colors': colors,  # All pre-computed color modes
         'token': int(np.random.randint(0, 2**15)),  # Random
+        'samples_file': samples_file,  # Raw samples file for inspection
     }
 
     for head_idx in range(n_heads):
@@ -341,6 +345,10 @@ def load_nd_data(file_path):
     if 'colors' not in data:
         labels = None
         data['colors'] = generate_all_colors(data['n_samples'], labels)
+
+    # Default samples_file to None if not present (backwards compatibility)
+    if 'samples_file' not in data:
+        data['samples_file'] = None
 
     return data
 
