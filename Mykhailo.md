@@ -1,5 +1,7 @@
 # Mykhailo - Collaborator Profile
 
+*This document exists so any intelligence I work with can understand how to collaborate with me effectively. It's a mirror to CLAUDE.md - fair is fair.*
+
 ## Who I Am
 
 Researcher, Physicist, Data Scientist, Developer. Interests include but aren't limited to represnetation learning and 
@@ -55,29 +57,18 @@ If yes, the rest is implementation details.
 - **Be direct** - I can handle blunt feedback
 - **Enjoy the work** - This should be satisfying for both of us
 
+
 ## current goals
 - NDV Display v3.7 release - see todo_3.7_release.md for details:
   + test
   + review docs
+  + clarify readme installation instructions
+  + datasets saved to a folder:
   - review code - compile todos for 3.7.1 patch
   - test on mac
-  + clarify readme installation instructions
-  - datasets saved to a folder:
-	-dsname/
-	|-nd.pckl : nd_dataset (see mndv_data)
-	|-samples.pkl (see mndv_data)
-	|-frames_info.pkl: dict frames_id->{'n_rot':n_rot, 'n_steps':n_steps, 'n_heads':n_heads}
-	|-frames_{frames_id:05d}/
-	 |-h{head_idx:03d}_center.pkl
-	 |-...
-	 |-h{head_idx:03d}_cube.pkl
-	 |-...
-	 .-...
-	 
   - package for distribution?
 ---
 
-*This document exists so any intelligence I work with can understand how to collaborate with me effectively. It's a mirror to CLAUDE.md - fair is fair.*
 
 ## Cheat-sheet
 

@@ -23,7 +23,12 @@ from scipy.ndimage import zoom
 from sklearn.datasets import fetch_openml
 from sklearn.decomposition import PCA
 
-from mndv_data import create_nd_data, save_nd_data
+from mndv_data import (create_nd_data, save_dataset_nd, save_dataset_samples,
+                       ensure_dataset_dir, ensure_frames_subdir, get_frame_filepath,
+                       save_frames_info, load_frames_info, get_next_frames_id,
+                       find_matching_frames_id, load_dataset_nd,
+                       get_available_norms, normalize_nd_data,
+                       project_to_frames, save_frames)
 
 # =============================================================================
 # Logging Setup
@@ -303,21 +308,16 @@ def run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size
 # Main Generator
 # =============================================================================
 
-def get_output_filename(dataset_name, model_name):
-    """Generate output filename: {dataset}z_{model}.pkl"""
-    return f"{dataset_name}z_{model_name}.pkl"
+def get_dataset_name(dataset_name, model_name):
+    """Generate dataset directory name: {dataset}z_{model}"""
+    return f"{dataset_name}z_{model_name}"
 
 
-def get_samples_filename(dataset_name):
-    """Generate samples subset filename: {dataset}_samples.pkl"""
-    return f"{dataset_name}_samples.pkl"
-
-
-def save_samples_subset(output_dir, dataset_name, idx, X, X_zoomed, y, image_size):
+def save_samples_subset(ds_dir, dataset_name, idx, X, X_zoomed, y, image_size):
     """Save selected samples subset for manual inspection.
 
     Args:
-        output_dir: Output directory
+        ds_dir: Dataset directory path
         dataset_name: Name of dataset
         idx: Selected sample indices
         X: Full original images array
@@ -325,15 +325,13 @@ def save_samples_subset(output_dir, dataset_name, idx, X, X_zoomed, y, image_siz
         y: Full labels array
         image_size: Image dimension (for reshaping)
 
-    Saves a pickle with:
+    Saves samples.pkl in the dataset directory with:
         - indices: Selected indices into original dataset
         - images: (n_samples, H, W) original images
         - images_zoomed: (n_samples, H, W) zoomed images
         - labels: (n_samples,) labels
         - image_size: Image dimension
     """
-    samples_file = os.path.join(output_dir, get_samples_filename(dataset_name))
-
     # Reshape to images for easier inspection
     images = X[idx].reshape(-1, image_size, image_size)
     images_zoomed = X_zoomed[idx].reshape(-1, image_size, image_size)
@@ -348,11 +346,95 @@ def save_samples_subset(output_dir, dataset_name, idx, X, X_zoomed, y, image_siz
         'n_samples': len(idx),
     }
 
-    with open(samples_file, 'wb') as f:
-        pickle.dump(samples_data, f)
+    save_dataset_samples(ds_dir, samples_data)
 
-    log(f"Saved samples subset: {samples_file}")
+    log(f"Saved samples.pkl to {ds_dir}")
     log(f"  {len(idx)} samples, {image_size}x{image_size} images")
+
+
+def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
+    """Generate projection frames for all normalization modes.
+
+    Args:
+        ds_dir: Dataset directory path (containing nd.pkl)
+        n_rot: Number of rotation axes
+        n_steps: Frames per rotation
+        force: If True, regenerate even if frames exist
+
+    Returns:
+        frames_id if generated, None if skipped
+    """
+    ds_dir = Path(ds_dir)
+    nd_file = ds_dir / 'nd.pkl'
+
+    if not nd_file.exists():
+        log(f"  Skipping frames: nd.pkl not found in {ds_dir}")
+        return None
+
+    # Load existing frames_info
+    frames_info = load_frames_info(ds_dir)
+
+    # Check if matching frames already exist
+    existing_id = find_matching_frames_id(frames_info, n_rot, n_steps)
+    if existing_id and not force:
+        log(f"  Skipping frames: n_rot={n_rot}, n_steps={n_steps} already exists (frames_{existing_id:05d})")
+        return existing_id
+
+    # Load Nd data
+    log(f"  Loading nd.pkl for frame generation...")
+    data = load_dataset_nd(ds_dir)
+
+    n_heads = data['n_heads']
+    colors = data['colors']
+
+    # Allocate new frames_id
+    if existing_id and force:
+        frames_id = existing_id
+        log(f"  Regenerating frames_{frames_id:05d} (n_rot={n_rot}, n_steps={n_steps})")
+    else:
+        frames_id = get_next_frames_id(frames_info)
+        log(f"  Creating frames_{frames_id:05d} (n_rot={n_rot}, n_steps={n_steps})")
+
+    # Create frames subdirectory
+    frames_subdir = ensure_frames_subdir(ds_dir, frames_id)
+
+    # Get available normalizations
+    norm_modes = get_available_norms()
+    total_frames = n_rot * n_steps
+
+    log(f"  Generating {total_frames} frames per norm mode...")
+    t0 = time.time()
+
+    for head_idx in range(n_heads):
+        head_data = data['heads'][head_idx]
+        x_nd = head_data['points']
+        f_nd = head_data.get('fields')
+
+        for norm_mode in norm_modes:
+            # Normalize data
+            x_norm, f_norm = normalize_nd_data(x_nd, f_nd, norm_mode)
+
+            # Project to frames
+            frames = project_to_frames(x_norm, f_norm, n_rot, n_steps, colors)
+
+            # Save frames
+            frame_path = get_frame_filepath(ds_dir, frames_id, head_idx, norm_mode)
+            save_frames(frame_path, frames)
+
+            log(f"    h{head_idx}/{norm_mode}: {len(frames)} frames -> {frame_path.name}")
+
+    # Update frames_info
+    frames_info[frames_id] = {
+        'n_rot': n_rot,
+        'n_steps': n_steps,
+        'n_heads': n_heads,
+    }
+    save_frames_info(ds_dir, frames_info)
+
+    gen_time = time.time() - t0
+    log(f"  Frame generation complete ({format_time(gen_time)})")
+
+    return frames_id
 
 
 def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
@@ -371,12 +453,14 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
     Returns:
         True if processed, False if skipped
     """
-    output_dir = config.get('output_dir', '.')
-    output_file = os.path.join(output_dir, get_output_filename(dataset_name, model_name))
+    datasets_dir = config.get('output_dir', 'datasets')
+    ds_name = get_dataset_name(dataset_name, model_name)
+    ds_dir = ensure_dataset_dir(datasets_dir, ds_name)
+    nd_file = ds_dir / 'nd.pkl'
 
-    # Skip if file exists (unless force)
-    if os.path.exists(output_file) and not force:
-        log(f"Skipping {output_file} (already exists)")
+    # Skip if nd.pkl exists (unless force)
+    if nd_file.exists() and not force:
+        log(f"Skipping {ds_dir} (nd.pkl already exists)")
         return False
 
     process_t0 = time.time()
@@ -404,7 +488,7 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
 
     # Save samples subset for manual inspection (once per dataset)
     if save_samples:
-        save_samples_subset(output_dir, dataset_name, idx, X, X_zoomed, y, image_size)
+        save_samples_subset(ds_dir, dataset_name, idx, X, X_zoomed, y, image_size)
 
     # Create labels dict
     label_name = dataset_cfg.get('label_name', 'label')
@@ -443,8 +527,8 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
     vectors = emb_zoom[idx] - emb_orig[idx]
 
     # Create and save MNDV data
-    # Include samples filename if save_samples is enabled
-    samples_filename = get_samples_filename(dataset_name) if config.get('save_samples', True) else None
+    # samples_file is 'samples.pkl' (in same directory) if save_samples enabled
+    samples_filename = 'samples.pkl' if config.get('save_samples', True) else None
 
     data = create_nd_data(
         points_hsc=[emb_orig[idx]],
@@ -453,12 +537,19 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
         samples_file=samples_filename
     )
 
-    os.makedirs(output_dir, exist_ok=True)
-    save_nd_data(output_file, data)
+    save_dataset_nd(ds_dir, data)
+
+    log(f"Saved nd.pkl: {ds_dir}")
+    log(f"  {data['n_samples']} samples, {data['n_dims']} dims")
+
+    # Generate frames if enabled
+    if config.get('generate_frames', False):
+        frames_cfg = config.get('frames', {})
+        n_rot = frames_cfg.get('n_rot', 10)
+        n_steps = frames_cfg.get('n_steps', 180)
+        generate_dataset_frames(ds_dir, n_rot, n_steps, force=force)
 
     process_time = time.time() - process_t0
-    log(f"Saved: {output_file}")
-    log(f"  {data['n_samples']} samples, {data['n_dims']} dims")
     log(f"  Total time for {dataset_name}+{model_name}: {format_time(process_time)}")
 
     return True
@@ -490,24 +581,15 @@ def main():
     # Process each enabled dataset-model combination
     datasets = config.get('datasets', {})
     models = config.get('models', {})
-    output_dir = config.get('output_dir', '.')
+    datasets_dir = config.get('output_dir', 'datasets')
     save_samples_enabled = config.get('save_samples', True)
 
     processed = 0
     skipped = 0
 
-    # Track which datasets have had samples saved
-    samples_saved = set()
-
     for dataset_name, dataset_cfg in datasets.items():
         if not dataset_cfg.get('enabled', True):
             continue
-
-        # Check if samples file already exists (only if save_samples enabled)
-        if save_samples_enabled:
-            samples_file = os.path.join(output_dir, get_samples_filename(dataset_name))
-            if os.path.exists(samples_file) and not args.force:
-                samples_saved.add(dataset_name)
 
         for model_name, model_cfg in models.items():
             if not model_cfg.get('enabled', True):
@@ -518,15 +600,17 @@ def main():
             log(f"Processing: {dataset_name} + {model_name}")
             log("-" * 60)
 
-            # Save samples on first model processed for this dataset (if enabled)
-            need_save_samples = (save_samples_enabled and
-                                 dataset_name not in samples_saved)
+            # Each dataset-model combination gets its own directory with samples.pkl
+            # Check if samples already exist in this specific directory
+            ds_name = get_dataset_name(dataset_name, model_name)
+            ds_dir = Path(datasets_dir) / ds_name
+            samples_exist = (ds_dir / 'samples.pkl').exists()
+            need_save_samples = save_samples_enabled and (not samples_exist or args.force)
 
             if process_dataset_model(dataset_name, dataset_cfg, model_name,
                                       model_cfg, config, args.force,
                                       save_samples=need_save_samples):
                 processed += 1
-                samples_saved.add(dataset_name)
             else:
                 skipped += 1
 

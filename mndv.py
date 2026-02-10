@@ -20,7 +20,9 @@ import pathlib as pl
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QHBoxLayout, QGridLayout, QLabel, QPushButton,
                              QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget,
-                             QLineEdit, QFileDialog, QSizePolicy)
+                             QLineEdit, QFileDialog, QSizePolicy, QDialog,
+                             QListWidget, QListWidgetItem, QDialogButtonBox,
+                             QSpinBox, QFormLayout, QFrame)
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage, QIntValidator
 
@@ -154,6 +156,151 @@ POINT_SIZE_SLIDER_DEFAULT = 20  # Represents 1.0x multiplier
 FIELD_SCALE_MIN, FIELD_SCALE_MAX, FIELD_SCALE_DEFAULT = 1, 200, 10  # 0.01x to 2.0x, default 0.1x
 FIELD_COLOR_MIN, FIELD_COLOR_MAX, FIELD_COLOR_DEFAULT = 0, 100, 80  # 0.0 to 1.0, default 0.8
 FIELD_WIDTH_MIN, FIELD_WIDTH_MAX, FIELD_WIDTH_DEFAULT = 5, 500, 50  # 0.05 to 5.0, default 0.5
+
+# Datasets directory (relative to script)
+DATASETS_DIR = pl.Path(__file__).parent / 'datasets'
+
+
+class DatasetDialog(QDialog):
+    """Modal dialog for dataset frame selection/generation."""
+
+    def __init__(self, ds_dir, frames_info, parent=None):
+        """Initialize dialog.
+
+        Args:
+            ds_dir: Path to dataset directory
+            frames_info: Dict of frames_id -> {n_rot, n_steps, n_heads}
+            parent: Parent widget
+        """
+        super().__init__(parent)
+        self.ds_dir = ds_dir
+        self.frames_info = frames_info
+        self.selected_frames_id = None
+        self.selected_n_rot = None
+        self.selected_n_steps = None
+        self.generate_new = False
+
+        self.setWindowTitle("Select Frame Configuration")
+        self.setMinimumWidth(400)
+        self._init_ui()
+
+    def _init_ui(self):
+        layout = QVBoxLayout(self)
+
+        # Existing configurations list
+        if self.frames_info:
+            list_group = QGroupBox("Existing Configurations")
+            list_layout = QVBoxLayout(list_group)
+
+            self.config_list = QListWidget()
+            for fid, info in sorted(self.frames_info.items()):
+                n_rot = info['n_rot']
+                n_steps = info['n_steps']
+                n_heads = info.get('n_heads', '?')
+                n_frames = n_rot * n_steps
+                item = QListWidgetItem(
+                    f"#{fid}: {n_rot} rotations x {n_steps} steps = {n_frames} frames (heads: {n_heads})"
+                )
+                item.setData(Qt.ItemDataRole.UserRole, fid)
+                self.config_list.addItem(item)
+
+            self.config_list.itemDoubleClicked.connect(self._on_item_double_clicked)
+            list_layout.addWidget(self.config_list)
+
+            load_btn = QPushButton("Load Selected")
+            load_btn.clicked.connect(self._on_load_selected)
+            list_layout.addWidget(load_btn)
+
+            layout.addWidget(list_group)
+
+        # Separator
+        separator = QFrame()
+        separator.setFrameShape(QFrame.Shape.HLine)
+        separator.setFrameShadow(QFrame.Shadow.Sunken)
+        layout.addWidget(separator)
+
+        # Generate new configuration
+        gen_group = QGroupBox("Generate New Configuration")
+        gen_layout = QFormLayout(gen_group)
+
+        self.n_rot_spin = QSpinBox()
+        self.n_rot_spin.setRange(1, 100)
+        self.n_rot_spin.setValue(10)
+        gen_layout.addRow("Rotations:", self.n_rot_spin)
+
+        self.n_steps_spin = QSpinBox()
+        self.n_steps_spin.setRange(1, 360)
+        self.n_steps_spin.setValue(180)
+        gen_layout.addRow("Steps per rotation:", self.n_steps_spin)
+
+        # Preview total frames
+        self.frames_preview = QLabel("= 1800 frames")
+        gen_layout.addRow("Total:", self.frames_preview)
+
+        self.n_rot_spin.valueChanged.connect(self._update_frames_preview)
+        self.n_steps_spin.valueChanged.connect(self._update_frames_preview)
+
+        generate_btn = QPushButton("Generate")
+        generate_btn.clicked.connect(self._on_generate)
+        gen_layout.addRow(generate_btn)
+
+        layout.addWidget(gen_group)
+
+        # Cancel button
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        layout.addWidget(cancel_btn)
+
+    def _update_frames_preview(self):
+        n_rot = self.n_rot_spin.value()
+        n_steps = self.n_steps_spin.value()
+        total = n_rot * n_steps
+        self.frames_preview.setText(f"= {total} frames")
+
+    def _on_item_double_clicked(self, item):
+        self._on_load_selected()
+
+    def _on_load_selected(self):
+        if not hasattr(self, 'config_list') or not self.config_list.currentItem():
+            return
+
+        fid = self.config_list.currentItem().data(Qt.ItemDataRole.UserRole)
+        info = self.frames_info[fid]
+
+        self.selected_frames_id = fid
+        self.selected_n_rot = info['n_rot']
+        self.selected_n_steps = info['n_steps']
+        self.generate_new = False
+        self.accept()
+
+    def _on_generate(self):
+        self.selected_n_rot = self.n_rot_spin.value()
+        self.selected_n_steps = self.n_steps_spin.value()
+
+        # Check if this config already exists
+        existing_id = nd_data.find_matching_frames_id(
+            self.frames_info, self.selected_n_rot, self.selected_n_steps
+        )
+        if existing_id is not None:
+            self.selected_frames_id = existing_id
+            self.generate_new = False
+        else:
+            self.selected_frames_id = nd_data.get_next_frames_id(self.frames_info)
+            self.generate_new = True
+
+        self.accept()
+
+    def get_result(self):
+        """Get dialog result.
+
+        Returns:
+            Tuple of (frames_id, n_rot, n_steps, generate_new)
+            or None if cancelled
+        """
+        if self.result() == QDialog.DialogCode.Accepted:
+            return (self.selected_frames_id, self.selected_n_rot,
+                    self.selected_n_steps, self.generate_new)
+        return None
 
 
 class ZMQHostThread(QThread):
@@ -638,7 +785,12 @@ class MainWindow(QMainWindow):
         self.xyzsc_list = []
         self.current_idx = 0
         self.loaded_data = None  # Stores loaded Nd data for rebuild
-        self.current_data_path = None  # Path to current data file
+        self.current_data_path = None  # Path to current data file (legacy)
+
+        # Dataset structure (v3.7+)
+        self.current_ds_dir = None  # Current dataset directory
+        self.current_frames_id = None  # Current frames_id for loaded frames
+        self.frames_info = {}  # frames_id -> {n_rot, n_steps, n_heads}
 
         # Animation timer
         self.animation_timer = QTimer()
@@ -1567,7 +1719,7 @@ class MainWindow(QMainWindow):
         self._render_all()
 
     def _generate_test_data(self):
-        """Generate test data: save to file with dialog, then load it."""
+        """Generate test data: create dataset with dialog, then load it."""
         # Get parameters from UI
         num_heads = int(self.heads_input.text() or "1")
 
@@ -1575,25 +1727,26 @@ class MainWindow(QMainWindow):
             self._rebuild_clients(0)
             self.xyzsc_list = []
             self.loaded_data = None
-            self.current_data_path = None
+            self.current_ds_dir = None
+            self.current_frames_id = None
             self.array_slider.setRange(0, 0)
             self.array_slider.setValue(0)
             log.info(f" All clients destroyed, no data generated")
             return
 
-        # Save data with dialog
-        file_path = self._on_save_data()
-        if not file_path:
+        # Create dataset with dialog
+        ds_dir = self._on_save_data()
+        if not ds_dir:
             return  # User cancelled
 
-        # Load the saved file
-        self._load_data_file(file_path)
+        # Load the saved dataset
+        self._load_dataset(ds_dir)
 
     def _on_save_data(self):
-        """Save generated Nd point cloud data to a pickle file.
+        """Create new dataset with Nd point cloud data.
 
         Returns:
-            File path if saved, None if cancelled
+            Dataset directory path if saved, None if cancelled
         """
         # Get parameters from UI
         num_heads = int(self.heads_input.text() or "1")
@@ -1604,58 +1757,96 @@ class MainWindow(QMainWindow):
             log.info(" Cannot save data with 0 heads")
             return None
 
-        # Get save file path
-        file_path, _ = QFileDialog.getSaveFileName(
-            self, "Save Nd Point Cloud Data", "",
-            "Pickle Files (*.pkl);;All Files (*)"
+        # Ensure datasets root exists
+        DATASETS_DIR.mkdir(parents=True, exist_ok=True)
+
+        # Get dataset name via directory dialog
+        ds_dir = QFileDialog.getExistingDirectory(
+            self, "Select or Create Dataset Directory",
+            str(DATASETS_DIR),
+            QFileDialog.Option.ShowDirsOnly
         )
-        if not file_path:
+        if not ds_dir:
             return None  # User cancelled
 
-        # Generate and save Nd data (with all color modes pre-computed)
-        data = nd_data.generate_nd_data(num_heads, n, d, base_seed=42)
-        nd_data.save_nd_data(file_path, data)
+        ds_dir = pl.Path(ds_dir)
 
-        log.info(f" Saved Nd data to {file_path}: {num_heads} heads, {n} samples, {d} dims")
-        return file_path
+        # Generate and save Nd data
+        data = nd_data.generate_nd_data(num_heads, n, d, base_seed=42)
+        nd_data.save_dataset_nd(ds_dir, data)
+
+        log.info(f" Saved Nd data to {ds_dir}: {num_heads} heads, {n} samples, {d} dims")
+        return ds_dir
 
     def _on_load_data(self):
-        """Load Nd point cloud data from a file dialog."""
-        file_path, _ = QFileDialog.getOpenFileName(
-            self, "Load Nd Point Cloud Data", "",
-            "Pickle Files (*.pkl);;All Files (*)"
-        )
-        if file_path:
-            self._load_data_file(file_path)
+        """Load dataset from directory dialog."""
+        # Ensure datasets root exists
+        DATASETS_DIR.mkdir(parents=True, exist_ok=True)
 
-    def _load_data_file(self, file_path):
-        """Load Nd data from file and project to 3D frames.
+        # Select dataset directory
+        ds_dir = QFileDialog.getExistingDirectory(
+            self, "Select Dataset Directory",
+            str(DATASETS_DIR),
+            QFileDialog.Option.ShowDirsOnly
+        )
+        if ds_dir:
+            self._load_dataset(pl.Path(ds_dir))
+
+    def _load_dataset(self, ds_dir):
+        """Load dataset from directory.
 
         Args:
-            file_path: Path to Nd data pickle file
+            ds_dir: Path to dataset directory containing nd.pkl
         """
+        ds_dir = pl.Path(ds_dir)
 
-        # Load and validate data
+        # Load and validate Nd data
         try:
-            data = nd_data.load_nd_data(file_path)
+            data = nd_data.load_dataset_nd(ds_dir)
+        except FileNotFoundError:
+            log.error(f" No nd.pkl found in {ds_dir}")
+            return
         except ValueError as e:
-            log.info(f" Error: {e}")
+            log.error(f" Error loading dataset: {e}")
             return
 
         num_heads = data['n_heads']
         n_samples = data['n_samples']
         n_dims = data['n_dims']
 
-        log.info(f" Loading {file_path}: {num_heads} heads, {n_samples} samples, {n_dims} dims")
+        log.info(f" Loading dataset {ds_dir.name}: {num_heads} heads, {n_samples} samples, {n_dims} dims")
 
-        # Store data for rebuild
+        # Store dataset info
         self.loaded_data = data
-        self.current_data_path = file_path
+        self.current_ds_dir = ds_dir
+        self.frames_info = nd_data.load_frames_info(ds_dir)
 
-        # Broadcast sample file info to display clients
-        samples_file = data.get('samples_file')
-        if samples_file:
-            data_dir = str(pl.Path(file_path).parent)
+        # Load frames_info and show selection dialog
+        if self.frames_info:
+            dialog = DatasetDialog(ds_dir, self.frames_info, self)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return  # User cancelled
+
+            result = dialog.get_result()
+            if result is None:
+                return
+
+            frames_id, n_rot, n_steps, generate_new = result
+            self.current_frames_id = frames_id
+
+            # Update UI with selected params
+            self.n_rot_input.setText(str(n_rot))
+            self.n_steps_input.setText(str(n_steps))
+        else:
+            # No existing frames - will generate with current UI params
+            generate_new = True
+            n_rot = int(self.n_rot_input.text() or "10")
+            n_steps = int(self.n_steps_input.text() or "180")
+            self.current_frames_id = 1
+
+        # Broadcast samples file info to display clients
+        samples_path = ds_dir / 'samples.pkl'
+        if samples_path.exists():
             # Convert numpy arrays in labels to lists for JSON serialization
             labels = {}
             for k, v in data.get('labels', {}).items():
@@ -1665,11 +1856,11 @@ class MainWindow(QMainWindow):
                     labels[k] = v
             self._broadcast_to_displays({
                 'type': 'load_samples',
-                'samples_file': samples_file,
-                'data_dir': data_dir,
+                'samples_file': 'samples.pkl',
+                'data_dir': str(ds_dir),
                 'labels': labels
             })
-            log.info(f" Broadcast samples file to displays: {samples_file}")
+            log.info(f" Broadcast samples file to displays: samples.pkl")
 
         # Update UI inputs
         self.heads_input.setText(str(num_heads))
@@ -1689,7 +1880,15 @@ class MainWindow(QMainWindow):
         # Rebuild clients/viewports if count changed
         self._rebuild_clients(num_heads)
 
-        self._build_frames()
+        # Build frames if needed, or set up UI for existing frames
+        if generate_new:
+            self._build_frames()
+        else:
+            # Set up UI for existing frames
+            num_frames = n_rot * n_steps
+            self.xyzsc_list = list(range(num_frames))
+            self.array_slider.setRange(0, num_frames - 1)
+            self.array_slider.setValue(0)
 
         # Wait for clients to connect
         if len(self.zmq_thread.clients) < num_heads:
@@ -1705,35 +1904,41 @@ class MainWindow(QMainWindow):
                     log.info(f" Still waiting... {len(self.zmq_thread.clients)}/{num_heads} clients connected")
             log.info(f" {len(self.zmq_thread.clients)} clients connected")
 
-        # Project and send frames
+        # Load frames into renderers
         self._load_norm_frames()
 
     def _build_frames(self):
-        """Rebuild ALL norm projections from loaded data with current color settings.
+        """Build frame projections for current dataset and frames_id.
 
-        Generates one projection file per (head, norm_mode) combination.
-        Then loads the currently selected norm mode.
+        Generates one projection file per (head, norm_mode) combination
+        in the frames_{frames_id}/ subdirectory.
         """
-        if self.loaded_data is None:
-            log.info(" No data loaded, cannot rebuild frames")
+        if self.loaded_data is None or self.current_ds_dir is None:
+            log.info(" No dataset loaded, cannot build frames")
             return
 
         data = self.loaded_data
         num_heads = data['n_heads']
-        n_dims = data['n_dims']
         heads = data['heads']
         colors_dict = data.get('colors', {})
 
         # Get parameters from UI
-        n_rot = int(self.n_rot_input.text() or "5")
-        n_steps = int(self.n_steps_input.text() or "60")
+        n_rot = int(self.n_rot_input.text() or "10")
+        n_steps = int(self.n_steps_input.text() or "180")
         num_frames = n_rot * n_steps
 
-        all_norms = nd_data.get_available_norms()
-        log.info(f" Building frames for all norms: {num_heads} heads, norms={all_norms}")
+        # Ensure we have a frames_id
+        if self.current_frames_id is None:
+            self.current_frames_id = nd_data.get_next_frames_id(self.frames_info)
 
-        temp_dir = pl.Path(__file__).parent / 'temp'
-        temp_dir.mkdir(exist_ok=True)
+        frames_id = self.current_frames_id
+        all_norms = nd_data.get_available_norms()
+
+        log.info(f" Building frames #{frames_id}: {n_rot}x{n_steps}={num_frames} frames, "
+                 f"{num_heads} heads, norms={all_norms}")
+
+        # Create frames subdirectory
+        frames_dir = nd_data.ensure_frames_subdir(self.current_ds_dir, frames_id)
 
         for head_idx, head_data in enumerate(heads):
             log.info(f" Processing head {head_idx}...")
@@ -1743,17 +1948,15 @@ class MainWindow(QMainWindow):
 
             # Generate projection for each norm type
             for norm_mode in all_norms:
-                dfn = pl.Path(self.current_data_path).stem
-                token = self.loaded_data.get('token', 0)
-                filename = nd_data.get_frame_filename(dfn, token, head_idx, norm_mode)
-                pickle_path = temp_dir / filename
-                relative_path = f'temp/{filename}'
-                if pickle_path.is_file():
-                    log.info(f" Skipping existing file for head {head_idx}"
-                          f" norm={norm_mode}: {relative_path}")
-                    continue  # Skip existing
+                frame_path = nd_data.get_frame_filepath(
+                    self.current_ds_dir, frames_id, head_idx, norm_mode
+                )
 
-                # Normalize Nd data BEFORE projection (points get offset+scale, normals get scale only)
+                if frame_path.is_file():
+                    log.info(f" Skipping existing: h{head_idx:03d}_{norm_mode}.pkl")
+                    continue
+
+                # Normalize Nd data BEFORE projection
                 x_nd_norm, f_nd_norm = nd_data.normalize_nd_data(x_nd, f_nd, norm_mode)
 
                 # Project normalized Nd -> 3D frames
@@ -1762,37 +1965,60 @@ class MainWindow(QMainWindow):
                                                    n_rot, n_steps,
                                                    colors_dict)
 
-                # Write to norm-specific pickle file
+                # Save frame file
+                nd_data.save_frames(frame_path, frames)
+                log.info(f" Saved h{head_idx:03d}_{norm_mode}.pkl")
 
-                nd_data.save_frames(pickle_path, frames)
-                log.info(f" Saved {relative_path}")
+        # Update frames_info
+        self.frames_info[frames_id] = {
+            'n_rot': n_rot,
+            'n_steps': n_steps,
+            'n_heads': num_heads
+        }
+        nd_data.save_frames_info(self.current_ds_dir, self.frames_info)
 
         # Update UI
         self.xyzsc_list = list(range(num_frames))
         self.array_slider.setRange(0, num_frames - 1)
         self.array_slider.setValue(0)
 
-        # Load currently selected norm
-        log.info(f" Generated {len(all_norms)} projections × {num_heads} heads = {len(all_norms) * num_heads} files")
+        log.info(f" Generated {len(all_norms)} norms × {num_heads} heads = "
+                 f"{len(all_norms) * num_heads} files in frames_{frames_id:05d}/")
 
     def _load_norm_frames(self):
         """Tell clients to load frames for the currently selected norm mode."""
-        if self.loaded_data is None:
+        if self.loaded_data is None or self.current_ds_dir is None:
+            return
+
+        if self.current_frames_id is None:
+            log.warning(" No frames_id set, cannot load frames")
             return
 
         num_heads = self.loaded_data['n_heads']
         norm_mode = self.norm_mode_combo.currentText()
+        frames_id = self.current_frames_id
 
-        log.info(f" Loading norm={norm_mode} for {num_heads} heads")
+        log.info(f" Loading frames #{frames_id} norm={norm_mode} for {num_heads} heads")
 
-        dfn = pl.Path(self.current_data_path).stem
+        # Get relative path from script directory to frame files
+        script_dir = pl.Path(__file__).parent
         for head_idx in range(num_heads):
-            token = self.loaded_data.get('token', 0)
-            filename = nd_data.get_frame_filename(dfn, token, head_idx, norm_mode)
-            relative_path = f'temp/{filename}'
-            self.zmq_thread.send_command(head_idx, {'cmd': 'LOAD_FRAMES_FILE', 'path': relative_path})
+            frame_path = nd_data.get_frame_filepath(
+                self.current_ds_dir, frames_id, head_idx, norm_mode
+            )
+            # Convert to path relative to script directory
+            try:
+                relative_path = frame_path.relative_to(script_dir)
+            except ValueError:
+                # Path is not under script_dir, use absolute
+                relative_path = frame_path
 
-        # Force render after loading (callback also renders but this ensures it)
+            self.zmq_thread.send_command(head_idx, {
+                'cmd': 'LOAD_FRAMES_FILE',
+                'path': str(relative_path)
+            })
+
+        # Force render after loading
         self._render_all()
 
     def _on_color_mode_changed(self):

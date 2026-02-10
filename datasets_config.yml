@@ -1,13 +1,22 @@
 # Unified Dataset Generator Configuration
 # Generates N-dimensional embeddings with zoom vectors for MNDV Display
 
-output_dir: "."
+# Output directory for datasets (each dataset-model combo gets a subdirectory)
+# Structure: {output_dir}/{dataset}z_{model}/nd.pkl, samples.pkl, frames_*/
+output_dir: "datasets"
 n_samples: 10000
 seed: 42
 zoom_factor: 1.1  # 10% zoom for creating zoom vectors
 
-# Save sample subsets for manual inspection ({dataset}_samples.pkl)
+# Save sample subsets for manual inspection (samples.pkl in each dataset dir)
 save_samples: true
+
+# Frame generation settings
+# If enabled, generates projected frames for all normalization modes
+generate_frames: true
+frames:
+  n_rot: 10       # Number of rotation axes
+  n_steps: 180    # Steps per rotation (total frames = n_rot * n_steps)
 
 # Directory for saved neural network weights
 models_dir: "models"

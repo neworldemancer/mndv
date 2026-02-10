@@ -244,10 +244,14 @@ mndv.py                  # Qt host + ZMQ server (release) + data management
 mndv_data.py             # Data management module (pure functions)
 mndv_cli.py              # WSL render client (release)
 mndv_cli_starter.sh      # WSL client launcher script
+image_display_client.py  # sample inspector for images to check data samples upon mid click
+m.bat                    # Windows batch script to start mndv visualizer (host + clients)
 
 # Runtime
-temp/frames_h*_*.pkl     # Frame data per head/norm (v3.7)
+temp/                    # transient data
 logs/                    # Host and client logs
+models/                  # Neural network weights (for sample dataset generation)
+datasets/                # Saved datasets, including samples and generated projection frames
 CLAUDE.md                # Detailed project documentation
 ```
 

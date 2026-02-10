@@ -457,3 +457,230 @@ def get_frame_filename(data_fn, token, head_idx, norm_mode):
         Filename string (e.g., 'frames_h0_none.pkl')
     """
     return f'{data_fn}_{token:05d}_frames_h{head_idx}_{norm_mode}.pkl'
+
+
+# =============================================================================
+# Dataset Directory Structure
+# =============================================================================
+#
+# datasets/
+#   dsname/
+#     ├── nd.pkl           # Nd data (points, fields, colors, labels)
+#     ├── samples.pkl      # Sample images for display client
+#     ├── frames_info.pkl  # Index: frames_id -> {n_rot, n_steps, n_heads}
+#     └── frames_00001/    # Frame files for specific n_rot/n_steps combo
+#         ├── h000_none.pkl
+#         ├── h000_center.pkl
+#         ├── h000_cube.pkl
+#         ├── h001_none.pkl
+#         └── ...
+
+from pathlib import Path
+
+
+def get_dataset_dir(datasets_root, ds_name):
+    """Get path to dataset directory.
+
+    Args:
+        datasets_root: Root datasets directory (Path or str)
+        ds_name: Dataset name
+
+    Returns:
+        Path to dataset directory
+    """
+    return Path(datasets_root) / ds_name
+
+
+def ensure_dataset_dir(datasets_root, ds_name):
+    """Create dataset directory structure if it doesn't exist.
+
+    Args:
+        datasets_root: Root datasets directory
+        ds_name: Dataset name
+
+    Returns:
+        Path to dataset directory
+    """
+    ds_dir = get_dataset_dir(datasets_root, ds_name)
+    ds_dir.mkdir(parents=True, exist_ok=True)
+    return ds_dir
+
+
+def load_frames_info(ds_dir):
+    """Load frames_info.pkl from dataset directory.
+
+    Args:
+        ds_dir: Dataset directory path
+
+    Returns:
+        Dict mapping frames_id (int) to {n_rot, n_steps, n_heads}
+        Returns empty dict if file doesn't exist.
+    """
+    info_path = Path(ds_dir) / 'frames_info.pkl'
+    if info_path.exists():
+        with open(info_path, 'rb') as f:
+            return pickle.load(f)
+    return {}
+
+
+def save_frames_info(ds_dir, frames_info):
+    """Save frames_info.pkl to dataset directory.
+
+    Args:
+        ds_dir: Dataset directory path
+        frames_info: Dict mapping frames_id to {n_rot, n_steps, n_heads}
+    """
+    info_path = Path(ds_dir) / 'frames_info.pkl'
+    with open(info_path, 'wb') as f:
+        pickle.dump(frames_info, f)
+
+
+def get_next_frames_id(frames_info):
+    """Get next available frames_id.
+
+    Args:
+        frames_info: Current frames_info dict
+
+    Returns:
+        Next available integer ID (1-based)
+    """
+    if not frames_info:
+        return 1
+    return max(frames_info.keys()) + 1
+
+
+def find_matching_frames_id(frames_info, n_rot, n_steps):
+    """Find existing frames_id matching given n_rot and n_steps.
+
+    Args:
+        frames_info: Current frames_info dict
+        n_rot: Number of rotations
+        n_steps: Steps per rotation
+
+    Returns:
+        frames_id if found, None otherwise
+    """
+    for fid, info in frames_info.items():
+        if info['n_rot'] == n_rot and info['n_steps'] == n_steps:
+            return fid
+    return None
+
+
+def get_frames_subdir(ds_dir, frames_id):
+    """Get path to frames subdirectory for given frames_id.
+
+    Args:
+        ds_dir: Dataset directory path
+        frames_id: Frames ID integer
+
+    Returns:
+        Path to frames_{frames_id:05d}/ directory
+    """
+    return Path(ds_dir) / f'frames_{frames_id:05d}'
+
+
+def ensure_frames_subdir(ds_dir, frames_id):
+    """Create frames subdirectory if it doesn't exist.
+
+    Args:
+        ds_dir: Dataset directory path
+        frames_id: Frames ID integer
+
+    Returns:
+        Path to frames subdirectory
+    """
+    frames_dir = get_frames_subdir(ds_dir, frames_id)
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    return frames_dir
+
+
+def get_frame_filepath(ds_dir, frames_id, head_idx, norm_mode):
+    """Get full path to frame file.
+
+    Args:
+        ds_dir: Dataset directory path
+        frames_id: Frames ID integer
+        head_idx: Head index
+        norm_mode: Normalization mode
+
+    Returns:
+        Path to frame pickle file (e.g., frames_00001/h000_cube.pkl)
+    """
+    frames_dir = get_frames_subdir(ds_dir, frames_id)
+    return frames_dir / f'h{head_idx:03d}_{norm_mode}.pkl'
+
+
+def save_dataset_nd(ds_dir, data):
+    """Save Nd data to dataset directory.
+
+    Args:
+        ds_dir: Dataset directory path
+        data: Nd data dict
+    """
+    nd_path = Path(ds_dir) / 'nd.pkl'
+    save_nd_data(nd_path, data)
+
+
+def load_dataset_nd(ds_dir):
+    """Load Nd data from dataset directory.
+
+    Args:
+        ds_dir: Dataset directory path
+
+    Returns:
+        Nd data dict
+
+    Raises:
+        FileNotFoundError: If nd.pkl doesn't exist
+    """
+    nd_path = Path(ds_dir) / 'nd.pkl'
+    return load_nd_data(nd_path)
+
+
+def save_dataset_samples(ds_dir, samples_data):
+    """Save samples data to dataset directory.
+
+    Args:
+        ds_dir: Dataset directory path
+        samples_data: Samples dict with images, labels, etc.
+    """
+    samples_path = Path(ds_dir) / 'samples.pkl'
+    with open(samples_path, 'wb') as f:
+        pickle.dump(samples_data, f)
+
+
+def load_dataset_samples(ds_dir):
+    """Load samples data from dataset directory.
+
+    Args:
+        ds_dir: Dataset directory path
+
+    Returns:
+        Samples dict, or None if file doesn't exist
+    """
+    samples_path = Path(ds_dir) / 'samples.pkl'
+    if samples_path.exists():
+        with open(samples_path, 'rb') as f:
+            return pickle.load(f)
+    return None
+
+
+def list_datasets(datasets_root):
+    """List all dataset names in datasets root directory.
+
+    Args:
+        datasets_root: Root datasets directory
+
+    Returns:
+        List of dataset names (directory names containing nd.pkl)
+    """
+    root = Path(datasets_root)
+    if not root.exists():
+        return []
+
+    datasets = []
+    for d in root.iterdir():
+        if d.is_dir() and (d / 'nd.pkl').exists():
+            datasets.append(d.name)
+
+    return sorted(datasets)

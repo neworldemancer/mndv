@@ -641,6 +641,7 @@ class Open3DRenderClient:
             # Load frames from pickle file (fast transfer via shared filesystem)
             # Frame format: list of (xyz, colors) or (xyz, colors, field) tuples
             relative_path = request.get('path', '')
+            relative_path = relative_path.replace('\\', '/')
             file_path = Path(__file__).parent / relative_path
             self.log.info(f"Loading frames from: {file_path}")
             try:
