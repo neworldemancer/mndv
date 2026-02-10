@@ -7,15 +7,18 @@ displays:
     - image       # -> spawns image_display_client.py
     # - histogram  # -> would spawn histogram_display_client.py (if exists)
 
-# ZMQ settings for render clients
+# ZMQ settings
 zmq:
   default_port: 5555
-  port_retry_count: 1000
+  port_retry_count: 1000    # Max port increment attempts if default in use
+  poll_timeout_ms: 100      # ZMQ poll timeout for host
 
 # Rendering defaults
 rendering:
   default_point_size: 30
   default_background: [0.1, 0.1, 0.15]
+  throttle_ms: 50           # Render request throttle (min time between renders)
+  resize_debounce_ms: 200   # Delay after resize before sending to client
 
 # Animation defaults
 animation:
@@ -26,3 +29,9 @@ animation:
 projection:
   n_rotations: 5
   n_steps: 30
+
+# Client settings (for mndv_cli.py render clients)
+client:
+  poll_timeout_ms: 1000     # Client poll timeout
+  log_interval_s: 2         # Stats log interval
+  render_times_cache: 10    # Number of render times to cache for averaging

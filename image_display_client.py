@@ -57,6 +57,25 @@ from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 
 
+class SamplesLoadWorker(QThread):
+    """Worker thread to load pickle files without blocking UI."""
+
+    loaded = pyqtSignal(dict)  # Emits loaded data dict
+    error = pyqtSignal(str)    # Emits error message
+
+    def __init__(self, file_path: str, parent=None):
+        super().__init__(parent)
+        self.file_path = file_path
+
+    def run(self):
+        try:
+            with open(self.file_path, 'rb') as f:
+                data = pickle.load(f)
+            self.loaded.emit(data)
+        except Exception as e:
+            self.error.emit(str(e))
+
+
 class ZMQDisplayClient(QThread):
     """Thread to communicate with MNDV via ZMQ DEALER socket."""
 
@@ -144,6 +163,7 @@ class ImageDisplayClient(QWidget):
         self.samples_file = None
         self.data_dir = None
         self.labels_data = None
+        self._load_worker = None  # Background loader thread
 
         self._init_ui()
 
@@ -225,7 +245,7 @@ class ImageDisplayClient(QWidget):
         msg_type = msg.get('type')
         log.info(f"Message received: type={msg_type}")
 
-        if msg_type == 'quit':
+        if msg_type == 'QUIT':
             log.info("Quit requested, closing window")
             self.close()
 
@@ -250,7 +270,7 @@ class ImageDisplayClient(QWidget):
             log.warning(f"Unknown message type: {msg_type}: {msg}")
 
     def load_samples(self, samples_file: str, data_dir: str, labels: dict = None):
-        """Load samples file for image display."""
+        """Load samples file for image display (non-blocking, uses background thread)."""
         self.labels_data = labels
 
         if not samples_file:
@@ -270,32 +290,50 @@ class ImageDisplayClient(QWidget):
             self.status_label.setText(f"Samples file not found: {samples_file}")
             return False
 
-        try:
-            with open(samples_path, 'rb') as f:
-                self.samples_data = pickle.load(f)
-            self.samples_file = samples_file
-            self.data_dir = data_dir
+        # Store path info for when load completes
+        self._pending_samples_file = samples_file
+        self._pending_data_dir = data_dir
 
-            n_samples = self.samples_data.get('n_samples', 0)
-            dataset = self.samples_data.get('dataset', 'unknown')
-            indices = self.samples_data.get('indices', [])
-            has_images = 'images' in self.samples_data
-            has_zoomed = 'images_zoomed' in self.samples_data
-            
-            log.info(f"Loaded: dataset={dataset}, n_samples={n_samples}, indices={len(indices)}, has_images={has_images}, has_zoomed={has_zoomed}")
-            if has_images:
-                img_shape = self.samples_data['images'].shape
-                log.info(f"  images shape: {img_shape}")
-            
-            self.status_label.setText(f"Loaded: {dataset} ({n_samples} samples)")
-            return True
+        # Show loading status
+        self.status_label.setText(f"Loading: {samples_file}...")
 
-        except Exception as e:
-            log.error(f"Error loading samples: {e}", exc_info=True)
-            self.samples_data = None
-            self.samples_file = None
-            self.status_label.setText(f"Error loading samples: {e}")
-            return False
+        # Cancel any existing load
+        if self._load_worker is not None and self._load_worker.isRunning():
+            self._load_worker.terminate()
+            self._load_worker.wait()
+
+        # Start background load
+        self._load_worker = SamplesLoadWorker(str(samples_path))
+        self._load_worker.loaded.connect(self._on_samples_loaded)
+        self._load_worker.error.connect(self._on_samples_load_error)
+        self._load_worker.start()
+        return True
+
+    def _on_samples_loaded(self, data: dict):
+        """Handle successful background load."""
+        self.samples_data = data
+        self.samples_file = self._pending_samples_file
+        self.data_dir = self._pending_data_dir
+
+        n_samples = self.samples_data.get('n_samples', 0)
+        dataset = self.samples_data.get('dataset', 'unknown')
+        indices = self.samples_data.get('indices', [])
+        has_images = 'images' in self.samples_data
+        has_zoomed = 'images_zoomed' in self.samples_data
+
+        log.info(f"Loaded: dataset={dataset}, n_samples={n_samples}, indices={len(indices)}, has_images={has_images}, has_zoomed={has_zoomed}")
+        if has_images:
+            img_shape = self.samples_data['images'].shape
+            log.info(f"  images shape: {img_shape}")
+
+        self.status_label.setText(f"Loaded: {dataset} ({n_samples} samples)")
+
+    def _on_samples_load_error(self, error_msg: str):
+        """Handle background load error."""
+        log.error(f"Error loading samples: {error_msg}")
+        self.samples_data = None
+        self.samples_file = None
+        self.status_label.setText(f"Error loading samples: {error_msg}")
 
     def clear_samples(self):
         """Clear loaded samples data."""

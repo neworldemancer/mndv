@@ -42,10 +42,24 @@ def load_config(config_path=None):
         'displays': {
             'image_viewer': {'enabled': True, 'size': [320, 450]}
         },
-        'zmq': {'default_port': 5555, 'port_retry_count': 1000},
-        'rendering': {'default_point_size': 30, 'default_background': [0.1, 0.1, 0.15]},
+        'zmq': {
+            'default_port': 5555,
+            'port_retry_count': 1000,
+            'poll_timeout_ms': 100
+        },
+        'rendering': {
+            'default_point_size': 30,
+            'default_background': [0.1, 0.1, 0.15],
+            'throttle_ms': 50,
+            'resize_debounce_ms': 200
+        },
         'animation': {'default_fps': 30, 'auto_fps': False},
         'projection': {'n_rotations': 5, 'n_steps': 30},
+        'client': {
+            'poll_timeout_ms': 1000,
+            'log_interval_s': 2,
+            'render_times_cache': 10
+        }
     }
 
     if config_path is None:
@@ -149,10 +163,16 @@ class ZMQHostThread(QThread):
     response_received = pyqtSignal(int, dict)  # client_id, response
     port_bound = pyqtSignal(int)  # Emits actual port after successful bind
 
-    def __init__(self, port=DEFAULT_PORT):
+    def __init__(self, port=DEFAULT_PORT, config=None):
         super().__init__()
         self.port = port
         self.ip = '127.0.0.1'
+        self.config = config or {}
+
+        # Config values with defaults
+        zmq_config = self.config.get('zmq', {})
+        self.poll_timeout_ms = zmq_config.get('poll_timeout_ms', 100)
+        self.port_retry_count = zmq_config.get('port_retry_count', 1000)
 
         try:
             self.ip = get_wsl_host_ip()
@@ -182,14 +202,13 @@ class ZMQHostThread(QThread):
 
         # Try binding, incrementing port if in use
         # Bind to all interfaces so both WSL clients and local display clients can connect
-        max_attempts = 1000
-        for attempt in range(max_attempts):
+        for attempt in range(self.port_retry_count):
             try:
                 # self.socket.bind(f"tcp://0.0.0.0:{self.port}")
                 self.socket.bind(f"tcp://*:{self.port}")
                 break
             except zmq.ZMQError as e:
-                if e.errno == zmq.EADDRINUSE and attempt < max_attempts - 1:
+                if e.errno == zmq.EADDRINUSE and attempt < self.port_retry_count - 1:
                     self.port += 1
                 else:
                     raise
@@ -200,7 +219,7 @@ class ZMQHostThread(QThread):
         self.running = True
         while self.running:
             try:
-                if self.socket.poll(100):  # 100ms timeout
+                if self.socket.poll(self.poll_timeout_ms):
                     # ROUTER receives: [identity, empty, message]
                     frames = self.socket.recv_multipart()
                     if len(frames) >= 2:
@@ -212,7 +231,7 @@ class ZMQHostThread(QThread):
                             msg = json.loads(data)
                             self._handle_message(identity, msg)
                         except Exception as e:
-                            log.info(f" Parse error: {e}, identity: {identity}, message: {message}")
+                            log.error(f" Parse error: {e}, identity: {identity}, message: {message}")
 
             except Exception as e:
                 if self.running:
@@ -230,8 +249,15 @@ class ZMQHostThread(QThread):
         # Handle display client registration (string IDs like "display:image")
         if msg_type == 'REGISTER_DISP':
             self.clients[identity] = client_id
+            self.in_flight[client_id] = 0  # Initialize in-flight counter for display clients
             log.info(f" Display client '{client_id}' registered")
             self.client_registered.emit(client_id, 0, 0)
+
+            # Send any pending commands (e.g., load_samples sent before client connected)
+            if client_id in self.pending_commands:
+                for cmd in self.pending_commands[client_id]:
+                    self._send_to_client(identity, cmd)
+                del self.pending_commands[client_id]
         elif msg_type == 'REGISTER':
             self.clients[identity] = client_id
             self.in_flight[client_id] = 0  # Initialize in-flight counter
@@ -332,8 +358,8 @@ class ZMQHostThread(QThread):
 
     def stop(self):
         """Stop server."""
-        # Send QUIT to all clients
-        self.send_to_all({'cmd': 'QUIT'})
+        # Send QUIT to render clients only (display clients get quit via _kill_display_clients)
+        self.send_to_all({'cmd': 'QUIT'}, type_filter='client')
         self.cleaning_up = True
 
     def _cleanup(self):
@@ -350,9 +376,15 @@ class ZMQHostThread(QThread):
 class ViewportWidget(QLabel):
     """Widget for displaying rendered images from a client."""
 
-    def __init__(self, client_id, parent=None):
+    def __init__(self, client_id, config=None, parent=None):
         super().__init__(parent)
         self.client_id = client_id
+        self.config = config or {}
+
+        # Config values with defaults
+        render_config = self.config.get('rendering', {})
+        self._resize_debounce_ms = render_config.get('resize_debounce_ms', 200)
+        self._render_throttle_ms = render_config.get('throttle_ms', 50)
 
         self.setMinimumSize(300, 225)
         self.setStyleSheet("border: 1px solid gray; background-color: #1a1a1a;")
@@ -429,10 +461,10 @@ class ViewportWidget(QLabel):
     def request_render(self, immediate=False):
         """Request render from client (max one render in flight at a time)."""
         if self._render_in_flight:
-            # Previous render not done - schedule retry in 50ms
+            # Previous render not done - schedule retry
             if not self._render_pending:
                 self._render_pending = True
-                self._render_timer.start(50)
+                self._render_timer.start(self._render_throttle_ms)
             return
 
         if immediate:
@@ -448,7 +480,7 @@ class ViewportWidget(QLabel):
         if self._render_in_flight:
             # Still waiting for previous render - reschedule
             self._render_pending = True
-            self._render_timer.start(50)
+            self._render_timer.start(self._render_throttle_ms)
             return
         self._render_in_flight = True
         if self.send_command:
@@ -539,8 +571,8 @@ class ViewportWidget(QLabel):
         if new_width != self.render_width or new_height != self.render_height:
             self._pending_width = new_width
             self._pending_height = new_height
-            # Debounce: wait 200ms after last resize before sending to client
-            self._resize_timer.start(200)
+            # Debounce: wait after last resize before sending to client
+            self._resize_timer.start(self._resize_debounce_ms)
 
     def _query_point_at(self, x, y):
         """Query point index at render coordinates."""
@@ -617,7 +649,7 @@ class MainWindow(QMainWindow):
         self._last_sent_frame_idx = -1  # Track last sent to avoid redundant sends
 
         # Setup ZMQ host
-        self.zmq_thread = ZMQHostThread(port)
+        self.zmq_thread = ZMQHostThread(port, config=self.config)
         self.zmq_thread.client_registered.connect(self._on_client_registered)
         self.zmq_thread.image_received.connect(self._on_image_received)
         self.zmq_thread.response_received.connect(self._on_response_received)
@@ -675,7 +707,7 @@ class MainWindow(QMainWindow):
             return
 
         # Send quit message to all display clients via ZMQ
-        self._broadcast_to_displays({'type': 'quit'})
+        self._broadcast_to_displays({'type': 'QUIT'})
         time.sleep(0.5)  # Give time to process quit
 
         # Terminate processes
@@ -747,7 +779,7 @@ class MainWindow(QMainWindow):
 
         # Create new viewports
         for i in range(num_heads):
-            vp = ViewportWidget(i)
+            vp = ViewportWidget(i, config=self.config)
             vp.send_command = self._send_command
             self.viewports.append(vp)
             row, col = i // grid_cols, i % grid_cols
