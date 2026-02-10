@@ -790,7 +790,7 @@ class Open3DRenderClient:
         self.socket = self.context.socket(zmq.DEALER)
 
         # Set identity for ROUTER to identify us
-        identity = f"client-{self.client_id}".encode()
+        identity = f"head_renderer-{self.client_id}".encode()
         self.socket.setsockopt(zmq.IDENTITY, identity)
 
         server_addr = f"tcp://{self.host}:{self.port}"

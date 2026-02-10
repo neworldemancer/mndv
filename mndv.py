@@ -26,6 +26,7 @@ from PyQt6.QtGui import QPixmap, QImage, QIntValidator
 
 import yaml
 import mndv_data as nd_data
+import traceback
 
 
 def load_config(config_path=None):
@@ -231,7 +232,10 @@ class ZMQHostThread(QThread):
                             msg = json.loads(data)
                             self._handle_message(identity, msg)
                         except Exception as e:
-                            log.error(f" Parse error: {e}, identity: {identity}, message: {message}")
+                            msg_no_im = {k:(v if k != 'image_bytes' else '---') for k, v in msg.items() }
+                            log.error(f" Parse error: {e}, identity: {identity}, message: {msg_no_im}")
+                            tb = traceback.format_exc()
+                            log.error(f" Traceback: \n {tb}\n")
 
             except Exception as e:
                 if self.running:
@@ -306,7 +310,11 @@ class ZMQHostThread(QThread):
     def _log_queue_stats(self):
         """Log queue statistics."""
         total_in_flight = sum(self.in_flight.values())
-        per_client = ", ".join(f"c{cid}:{cnt}" for cid, cnt in sorted(self.in_flight.items()))
+        in_flight_int = {cid: cnt for cid, cnt in self.in_flight.items() if isinstance(cid, int)}
+        in_flight_rest = {cid: cnt for cid, cnt in self.in_flight.items() if not isinstance(cid, int)}
+        in_flight_merged = sorted(in_flight_int.items())+list(in_flight_rest.items())
+        per_client = ", ".join(f"c{cid}:{cnt}" for cid, cnt in in_flight_merged)
+
         log.debug(f" sent={self.total_sent} recv={self.total_received} in_flight={total_in_flight} ({per_client})")
 
     def send_command(self, client_id, cmd):
@@ -359,7 +367,7 @@ class ZMQHostThread(QThread):
     def stop(self):
         """Stop server."""
         # Send QUIT to render clients only (display clients get quit via _kill_display_clients)
-        self.send_to_all({'cmd': 'QUIT'}, type_filter='client')
+        self.send_to_all({'cmd': 'QUIT'}, type_filter='head_renderer')
         self.cleaning_up = True
 
     def _cleanup(self):
@@ -724,11 +732,12 @@ class MainWindow(QMainWindow):
                     pass
         self.display_processes.clear()
 
+    def _broadcast_to_renderers(self, cmd: dict):
+        """Send command to all registered head renderer clients."""
+        self.zmq_thread.send_to_all(cmd, type_filter='head_renderer')
+
     def _broadcast_to_displays(self, msg: dict):
         """Send message to all registered display clients."""
-        log.debug(f" list(self.zmq_thread.clients.keys()) : {list(self.zmq_thread.clients.keys())}")
-        log.debug(f" list(self.zmq_thread.clients.values()) : {list(self.zmq_thread.clients.values())}")
-
         self.zmq_thread.send_to_all(msg, type_filter='display')
 
     def _rebuild_clients(self, num_heads):
@@ -1357,7 +1366,7 @@ class MainWindow(QMainWindow):
 
     def _do_send_frame_idx(self):
         """Actually send frame index to all clients."""
-        self.zmq_thread.send_to_all({'cmd': 'SET_FRAME_INDEX', 'index': self._pending_frame_idx}, type_filter='client')
+        self._broadcast_to_renderers({'cmd': 'SET_FRAME_INDEX', 'index': self._pending_frame_idx})
         self._last_sent_frame_idx = self._pending_frame_idx
         # Mark pending and schedule timer - if new requests come before timer fires,
         # they just update _pending_frame_idx; timer will send the latest
@@ -1391,7 +1400,7 @@ class MainWindow(QMainWindow):
         self.point_size_label.setText(f"{multiplier:.2f}x")
         # Divide by 15 for offscreen rendering scale
         actual_size = value / 15.0
-        self.zmq_thread.send_to_all({'cmd': 'SET_POINT_SIZE', 'size': actual_size}, type_filter='client')
+        self._broadcast_to_renderers({'cmd': 'SET_POINT_SIZE', 'size': actual_size})
         self._render_all()
 
     def _on_background_changed(self):
@@ -1399,19 +1408,19 @@ class MainWindow(QMainWindow):
         r = self.red_slider.value() / 100.0
         g = self.green_slider.value() / 100.0
         b = self.blue_slider.value() / 100.0
-        self.zmq_thread.send_to_all({'cmd': 'SET_BACKGROUND', 'r': r, 'g': g, 'b': b}, type_filter='client')
+        self._broadcast_to_renderers({'cmd': 'SET_BACKGROUND', 'r': r, 'g': g, 'b': b})
         self._render_all()
 
     def _on_perspective_changed(self, state):
         """Handle perspective toggle."""
         is_perspective = (state == Qt.CheckState.Checked.value)
-        self.zmq_thread.send_to_all({'cmd': 'SET_PROJECTION', 'perspective': is_perspective}, type_filter='client')
+        self._broadcast_to_renderers({'cmd': 'SET_PROJECTION', 'perspective': is_perspective})
         self._render_all()
 
     def _on_show_field_changed(self, state):
         """Handle show field checkbox."""
         show = (state == Qt.CheckState.Checked.value)
-        self.zmq_thread.send_to_all({'cmd': 'SET_SHOW_FIELD', 'show': show}, type_filter='client')
+        self._broadcast_to_renderers({'cmd': 'SET_SHOW_FIELD', 'show': show})
         self._render_all()
 
     def _on_field_scale_changed(self, value):
@@ -1419,7 +1428,7 @@ class MainWindow(QMainWindow):
         # Slider range 1-200 maps to 0.01x-2.0x
         size = value / 100.0
         self.field_scale_label.setText(f"{size:.2f}x")
-        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_SCALE', 'size': size}, type_filter='client')
+        self._broadcast_to_renderers({'cmd': 'SET_FIELD_SCALE', 'size': size})
         self._render_all()
 
     def _on_field_color_changed(self, value):
@@ -1427,7 +1436,7 @@ class MainWindow(QMainWindow):
         # Slider range 0-100 maps to 0.0-1.0 grayscale
         gray = value / 100.0
         self.field_color_label.setText(f"{gray:.2f}")
-        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_COLOR', 'gray': gray}, type_filter='client')
+        self._broadcast_to_renderers({'cmd': 'SET_FIELD_COLOR', 'gray': gray})
         self._render_all()
 
     def _on_field_line_width_changed(self, value):
@@ -1437,7 +1446,7 @@ class MainWindow(QMainWindow):
         line_width_factor = 1. if is_perspective else 10.
         width = value / 100.0
         self.field_line_width_label.setText(f"{width:.2f}")
-        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_LINE_WIDTH', 'width': width * line_width_factor}, type_filter='client')
+        self._broadcast_to_renderers({'cmd': 'SET_FIELD_LINE_WIDTH', 'width': width * line_width_factor})
         self._render_all()
 
     def _on_rendering_changed(self, _=None):
@@ -1457,7 +1466,7 @@ class MainWindow(QMainWindow):
         self.shadow_type_combo.setEnabled(shadow_enabled)
 
         # Send all rendering settings to clients
-        self.zmq_thread.send_to_all(self._build_rendering_cmd(), type_filter='client')
+        self._broadcast_to_renderers(self._build_rendering_cmd())
         self._render_all()
 
     def _flush_auto_fps_images(self):
@@ -1548,13 +1557,13 @@ class MainWindow(QMainWindow):
             vp.camera_elevation = default_elevation
             vp.camera_center = default_center.copy()
 
-        self.zmq_thread.send_to_all({
+        self._broadcast_to_renderers({
             'cmd': 'SET_CAMERA',
             'distance': default_distance,
             'azimuth': default_azimuth,
             'elevation': default_elevation,
             'center': default_center
-        }, type_filter='client')
+        })
         self._render_all()
 
     def _generate_test_data(self):
@@ -1789,8 +1798,7 @@ class MainWindow(QMainWindow):
     def _on_color_mode_changed(self):
         """Handle color mode change - rebuild all projections."""
         color_mode = self.color_mode_combo.currentText()
-        self.zmq_thread.send_to_all({'cmd': 'SET_COLOR_MODE',
-                                     'color_mode': color_mode}, type_filter='client')
+        self._broadcast_to_renderers({'cmd': 'SET_COLOR_MODE', 'color_mode': color_mode})
         self._render_all()
 
     def _on_norm_mode_changed(self):

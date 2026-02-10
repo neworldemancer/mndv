@@ -2,6 +2,9 @@
 .idea/
 temp/
 logs/
+models/
+
+**/*.pkl
 
 # Python
 __pycache__/

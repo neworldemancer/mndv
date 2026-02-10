@@ -112,7 +112,6 @@ class ZMQDisplayClient(QThread):
                 if self.socket.poll(100):  # 100ms timeout
                     msg = self.socket.recv_json()
                     log.debug(f"Received: {msg}")
-                    self.message_received.emit(msg)
                     response = {'ok': True}
                     cmd = msg.get('cmd', '')
                     if 'QUIT' == cmd:
@@ -120,6 +119,9 @@ class ZMQDisplayClient(QThread):
                     elif cmd == 'PING':
                         response['msg'] = 'pong'
                     self._send(response)
+
+                    self.message_received.emit(msg)
+
 
             except zmq.ZMQError as e:
                 log.warning(f"ZMQ error, stopping: {e}")
@@ -247,7 +249,8 @@ class ImageDisplayClient(QWidget):
 
         if msg_type == 'QUIT':
             log.info("Quit requested, closing window")
-            self.close()
+            # wait 0.3s
+            QTimer.singleShot(300, self.close)  # Delay close to allow response to be sent
 
         elif msg_type == 'load_samples':
             samples_file = msg.get('samples_file')
