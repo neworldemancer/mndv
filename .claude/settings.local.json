@@ -10,7 +10,16 @@
       "Bash(python -m py_compile:*)",
       "WebFetch(domain:www.open3d.org)",
       "mcp__plugin_serena_serena__get_symbols_overview",
-      "WebFetch(domain:raw.githubusercontent.com)"
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "mcp__plugin_serena_serena__find_symbol",
+      "mcp__plugin_serena_serena__activate_project",
+      "mcp__plugin_serena_serena__search_for_pattern",
+      "mcp__plugin_serena_serena__read_file",
+      "mcp__plugin_serena_serena__replace_content",
+      "mcp__plugin_serena_serena__think_about_whether_you_are_done",
+      "mcp__plugin_serena_serena__insert_after_symbol",
+      "mcp__plugin_serena_serena__replace_symbol_body",
+      "Bash(findstr:*)"
     ]
   },
   "outputStyle": "default"

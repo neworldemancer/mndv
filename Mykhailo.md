@@ -57,13 +57,24 @@ If yes, the rest is implementation details.
 
 ## current goals
 - NDV Display v3.7 release - see todo_3.7_release.md for details:
-  - test
-  - review docs
+  + test
+  + review docs
   - review code - compile todos for 3.7.1 patch
-  - test on mac?
+  - test on mac
   + clarify readme installation instructions
-  - clarify external data format specs/io lib/validator
-  - package for distribution
+  - datasets saved to a folder:
+	-dsname/
+	|-nd.pckl : nd_dataset (see mndv_data)
+	|-samples.pkl (see mndv_data)
+	|-frames_info.pkl: dict frames_id->{'n_rot':n_rot, 'n_steps':n_steps, 'n_heads':n_heads}
+	|-frames_{frames_id:05d}/
+	 |-h{head_idx:03d}_center.pkl
+	 |-...
+	 |-h{head_idx:03d}_cube.pkl
+	 |-...
+	 .-...
+	 
+  - package for distribution?
 ---
 
 *This document exists so any intelligence I work with can understand how to collaborate with me effectively. It's a mirror to CLAUDE.md - fair is fair.*

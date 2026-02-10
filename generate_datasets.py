@@ -86,15 +86,7 @@ except ImportError:
     HAS_UMAP = False
     print("Warning: umap-learn not installed, UMAP models will be skipped")
 
-try:
-    import torch
-    import torch.nn as nn
-    import torch.optim as optim
-    from torch.utils.data import DataLoader, TensorDataset
-    HAS_TORCH = True
-except ImportError:
-    HAS_TORCH = False
-    print("Warning: PyTorch not installed, neural network models will be skipped")
+import subprocess
 
 
 # =============================================================================
@@ -207,275 +199,104 @@ class UMAPProjector:
         return result
 
 
-if HAS_TORCH:
-    class FCNModel(nn.Module):
-        """Fully Connected Network for classification with embedding extraction."""
+# =============================================================================
+# PyTorch Model Runner (via external script)
+# =============================================================================
 
-        def __init__(self, input_dim, hidden_layers, n_classes, activation='gelu'):
-            super().__init__()
-
-            # Build layers
-            layers = []
-            prev_dim = input_dim
-
-            # Hidden layers (last one is the embedding layer)
-            for hidden_dim in hidden_layers:
-                layers.append(nn.Linear(prev_dim, hidden_dim))
-                if activation == 'gelu':
-                    layers.append(nn.GELU())
-                elif activation == 'relu':
-                    layers.append(nn.ReLU())
-                prev_dim = hidden_dim
-
-            self.features = nn.Sequential(*layers)
-
-            # Classification head (embedding_dim -> n_classes)
-            self.classifier = nn.Linear(hidden_layers[-1], n_classes)
-
-        def forward(self, x):
-            """Forward pass returning logits."""
-            emb = self.features(x)
-            return self.classifier(emb)
-
-        def embed(self, x):
-            """Extract embeddings from the last hidden layer."""
-            return self.features(x)
+# Get script directory for locating run_torch.bat
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-    class CNNModel(nn.Module):
-        """Convolutional Neural Network for classification with embedding extraction."""
+def run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size=28):
+    """Run PyTorch model training/inference via external script.
 
-        def __init__(self, image_size, channels, n_classes, activation='gelu'):
-            super().__init__()
+    Calls run_torch.bat which runs generate_datasets_torch.py in mursvis_3.14 env.
 
-            # Select activation function
-            if activation == 'gelu':
-                act_fn = nn.GELU
-            elif activation == 'relu':
-                act_fn = nn.ReLU
-            else:
-                act_fn = nn.GELU
+    Args:
+        X: Training data (n_samples, n_features)
+        y: Training labels (n_samples,)
+        X_all: Data to project (n_all, n_features)
+        model_cfg: Model configuration dict
+        dataset_name: Name of dataset
+        models_dir: Directory for model weights
+        image_size: Image dimension (for CNN)
 
-            # channels = [32, 64, 128, 10] for default config
-            # Build conv layers with maxpool
-            conv_layers = []
-            in_ch = 1
+    Returns:
+        embeddings: (n_all, n_components) projected embeddings
+    """
+    # Create temp directory for intermediate files
+    temp_dir = os.path.join(SCRIPT_DIR, 'temp')
+    os.makedirs(temp_dir, exist_ok=True)
 
-            for i, out_ch in enumerate(channels[:-1]):
-                conv_layers.extend([
-                    nn.Conv2d(in_ch, out_ch, 3, padding=1),
-                    act_fn(),
-                    nn.MaxPool2d(2)
-                ])
-                in_ch = out_ch
+    # Generate unique filenames
+    timestamp = time.strftime("%Y%m%d_%H%M%S")
+    model_type = model_cfg['type']
+    input_path = os.path.join(temp_dir, f'torch_input_{model_type}_{dataset_name}_{timestamp}.pkl')
+    output_path = os.path.join(temp_dir, f'torch_output_{model_type}_{dataset_name}_{timestamp}.pkl')
 
-            # Final 1x1 conv to embedding channels
-            conv_layers.extend([
-                nn.Conv2d(in_ch, channels[-1], 1),
-            ])
+    # Save input data
+    input_data = {
+        'X': X,
+        'y': y,
+        'X_all': X_all,
+        'model_cfg': model_cfg,
+        'dataset_name': dataset_name,
+        'models_dir': models_dir,
+        'image_size': image_size,
+    }
 
-            self.features = nn.Sequential(*conv_layers)
+    log(f"Saving torch input to {input_path}")
+    with open(input_path, 'wb') as f:
+        pickle.dump(input_data, f)
 
-            # Global average pooling gives us (batch, channels[-1])
-            self.gap = nn.AdaptiveAvgPool2d(1)
+    # Run torch script via batch file
+    batch_path = os.path.join(SCRIPT_DIR, 'run_torch.bat')
+    log(f"Running torch model via {batch_path}")
+    log(f"  Model: {model_type} '{model_cfg.get('name', 'default')}'")
 
-            # Classification head
-            self.classifier = nn.Linear(channels[-1], n_classes)
+    t0 = time.time()
+    result = subprocess.run(
+        [batch_path, input_path, output_path],
+        capture_output=True,
+        text=True,
+        cwd=SCRIPT_DIR
+    )
 
-        def forward(self, x):
-            """Forward pass returning logits."""
-            # x: (batch, 784) -> reshape to (batch, 1, 28, 28)
-            x = x.view(-1, 1, 28, 28)
-            feat = self.features(x)
-            emb = self.gap(feat).view(x.size(0), -1)
-            return self.classifier(emb)
+    # Print subprocess output
+    if result.stdout:
+        for line in result.stdout.strip().split('\n'):
+            log(f"  [torch] {line}")
+    if result.stderr:
+        for line in result.stderr.strip().split('\n'):
+            log(f"  [torch:err] {line}")
 
-        def embed(self, x):
-            """Extract embeddings after global average pooling."""
-            x = x.view(-1, 1, 28, 28)
-            feat = self.features(x)
-            return self.gap(feat).view(x.size(0), -1)
+    if result.returncode != 0:
+        log(f"Torch script failed with code {result.returncode}")
+        # Cleanup input file
+        if os.path.exists(input_path):
+            os.remove(input_path)
+        raise RuntimeError(f"Torch model failed: {result.stderr}")
 
+    # Load output
+    log(f"Loading torch output from {output_path}")
+    with open(output_path, 'rb') as f:
+        output_data = pickle.load(f)
 
-class FCNProjector:
-    """FCN-based projector that trains a classifier and extracts embeddings."""
+    embeddings = output_data['embeddings']
+    train_time = output_data.get('train_time', 0)
 
-    def __init__(self, model_cfg, models_dir):
-        self.name = model_cfg.get('name', 'default')
-        self.hidden = model_cfg['hidden']
-        self.n_components = model_cfg['n_components']
-        self.activation = model_cfg.get('activation', 'gelu')
-        self.epochs = model_cfg.get('epochs', 10)
-        self.batch_size = model_cfg.get('batch_size', 128)
-        self.lr = model_cfg.get('lr', 0.001)
-        self.models_dir = models_dir
-        self.model = None
-        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    total_time = time.time() - t0
+    if train_time > 0:
+        log(f"  Training time: {format_time(train_time)}")
+    log(f"  Total torch time: {format_time(total_time)}")
 
-    def _get_weights_path(self, dataset_name):
-        return os.path.join(self.models_dir, f'fcn_{self.name}_{dataset_name}.pt')
+    # Cleanup temp files
+    if os.path.exists(input_path):
+        os.remove(input_path)
+    if os.path.exists(output_path):
+        os.remove(output_path)
 
-    def fit(self, X, y, dataset_name):
-        """Train or load FCN model."""
-        weights_path = self._get_weights_path(dataset_name)
-
-        input_dim = X.shape[1]
-        n_classes = len(np.unique(y))
-
-        self.model = FCNModel(input_dim, self.hidden, n_classes, self.activation)
-        self.model.to(self.device)
-
-        # Check for saved weights
-        if os.path.exists(weights_path):
-            log(f"Loading FCN weights from {weights_path}")
-            self.model.load_state_dict(torch.load(weights_path, weights_only=True))
-            return
-
-        log(f"Training FCN '{self.name}' ({input_dim}D -> {self.n_components}D) on {self.device}...")
-        t0 = time.time()
-
-        # Prepare data
-        X_tensor = torch.tensor(X, dtype=torch.float32)
-        y_tensor = torch.tensor(y, dtype=torch.long)
-        dataset = TensorDataset(X_tensor, y_tensor)
-        loader = DataLoader(dataset, batch_size=self.batch_size, shuffle=True)
-
-        # Train
-        criterion = nn.CrossEntropyLoss()
-        optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
-
-        self.model.train()
-        for epoch in range(self.epochs):
-            epoch_t0 = time.time()
-            total_loss = 0
-            correct = 0
-            total = 0
-
-            for batch_x, batch_y in loader:
-                batch_x, batch_y = batch_x.to(self.device), batch_y.to(self.device)
-
-                optimizer.zero_grad()
-                logits = self.model(batch_x)
-                loss = criterion(logits, batch_y)
-                loss.backward()
-                optimizer.step()
-
-                total_loss += loss.item()
-                _, predicted = logits.max(1)
-                total += batch_y.size(0)
-                correct += predicted.eq(batch_y).sum().item()
-
-            acc = 100. * correct / total
-            epoch_time = time.time() - epoch_t0
-            log(f"  Epoch {epoch+1}/{self.epochs}: loss={total_loss/len(loader):.4f}, acc={acc:.1f}% ({format_time(epoch_time)})")
-
-        train_time = time.time() - t0
-        log(f"  FCN training complete ({format_time(train_time)})")
-
-        # Save weights
-        os.makedirs(self.models_dir, exist_ok=True)
-        torch.save(self.model.state_dict(), weights_path)
-        log(f"  Saved weights to {weights_path}")
-
-    def transform(self, X):
-        """Extract embeddings from trained model."""
-        self.model.eval()
-        X_tensor = torch.tensor(X, dtype=torch.float32).to(self.device)
-
-        with torch.no_grad():
-            embeddings = self.model.embed(X_tensor)
-
-        return embeddings.cpu().numpy().astype(np.float64)
-
-
-class CNNProjector:
-    """CNN-based projector that trains a classifier and extracts embeddings."""
-
-    def __init__(self, model_cfg, models_dir):
-        self.name = model_cfg.get('name', 'default')
-        self.n_components = model_cfg['n_components']
-        self.channels = model_cfg.get('channels', [32, 64, 128, 10])
-        self.activation = model_cfg.get('activation', 'gelu')
-        self.epochs = model_cfg.get('epochs', 10)
-        self.batch_size = model_cfg.get('batch_size', 128)
-        self.lr = model_cfg.get('lr', 0.001)
-        self.models_dir = models_dir
-        self.model = None
-        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-
-    def _get_weights_path(self, dataset_name):
-        return os.path.join(self.models_dir, f'cnn_{self.name}_{dataset_name}.pt')
-
-    def fit(self, X, y, dataset_name, image_size=28):
-        """Train or load CNN model."""
-        weights_path = self._get_weights_path(dataset_name)
-
-        n_classes = len(np.unique(y))
-
-        self.model = CNNModel(image_size, self.channels, n_classes, self.activation)
-        self.model.to(self.device)
-
-        # Check for saved weights
-        if os.path.exists(weights_path):
-            log(f"Loading CNN weights from {weights_path}")
-            self.model.load_state_dict(torch.load(weights_path, weights_only=True))
-            return
-
-        log(f"Training CNN '{self.name}' (image -> {self.n_components}D) on {self.device}...")
-        t0 = time.time()
-
-        # Prepare data
-        X_tensor = torch.tensor(X, dtype=torch.float32)
-        y_tensor = torch.tensor(y, dtype=torch.long)
-        dataset = TensorDataset(X_tensor, y_tensor)
-        loader = DataLoader(dataset, batch_size=self.batch_size, shuffle=True)
-
-        # Train
-        criterion = nn.CrossEntropyLoss()
-        optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
-
-        self.model.train()
-        for epoch in range(self.epochs):
-            epoch_t0 = time.time()
-            total_loss = 0
-            correct = 0
-            total = 0
-
-            for batch_x, batch_y in loader:
-                batch_x, batch_y = batch_x.to(self.device), batch_y.to(self.device)
-
-                optimizer.zero_grad()
-                logits = self.model(batch_x)
-                loss = criterion(logits, batch_y)
-                loss.backward()
-                optimizer.step()
-
-                total_loss += loss.item()
-                _, predicted = logits.max(1)
-                total += batch_y.size(0)
-                correct += predicted.eq(batch_y).sum().item()
-
-            acc = 100. * correct / total
-            epoch_time = time.time() - epoch_t0
-            log(f"  Epoch {epoch+1}/{self.epochs}: loss={total_loss/len(loader):.4f}, acc={acc:.1f}% ({format_time(epoch_time)})")
-
-        train_time = time.time() - t0
-        log(f"  CNN training complete ({format_time(train_time)})")
-
-        # Save weights
-        os.makedirs(self.models_dir, exist_ok=True)
-        torch.save(self.model.state_dict(), weights_path)
-        log(f"  Saved weights to {weights_path}")
-
-    def transform(self, X):
-        """Extract embeddings from trained model."""
-        self.model.eval()
-        X_tensor = torch.tensor(X, dtype=torch.float32).to(self.device)
-
-        with torch.no_grad():
-            embeddings = self.model.embed(X_tensor)
-
-        return embeddings.cpu().numpy().astype(np.float64)
+    return embeddings
 
 
 # =============================================================================
@@ -562,6 +383,7 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
 
     # Load dataset
     X, y = load_dataset(dataset_cfg)
+    X = X / 255.0  # Normalize pixel values to [0, 1]
     n_total = len(X)
 
     # Create zoomed versions
@@ -606,29 +428,10 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
         )
         emb_all = projector.fit_transform(X_all)
 
-    elif model_type == 'fcn':
-        if not HAS_TORCH:
-            log(f"Skipping {model_name}: PyTorch not installed")
-            return False
+    elif model_type in ('fcn', 'cnn'):
+        # Run PyTorch models via external script in mursvis_3.14 env
         models_dir = config.get('models_dir', 'models')
-        projector = FCNProjector(model_cfg, models_dir)
-        # Train on original data with labels
-        projector.fit(X, y, dataset_name)
-        # Project both original and zoomed
-        log("Projecting embeddings...")
-        emb_all = projector.transform(X_all)
-
-    elif model_type == 'cnn':
-        if not HAS_TORCH:
-            log(f"Skipping {model_name}: PyTorch not installed")
-            return False
-        models_dir = config.get('models_dir', 'models')
-        projector = CNNProjector(model_cfg, models_dir)
-        # Train on original data with labels
-        projector.fit(X, y, dataset_name, image_size)
-        # Project both original and zoomed
-        log("Projecting embeddings...")
-        emb_all = projector.transform(X_all)
+        emb_all = run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size)
 
     else:
         log(f"Unknown model type: {model_type}")

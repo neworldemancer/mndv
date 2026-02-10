@@ -48,8 +48,8 @@ models:
     n_components: 10
     # Architecture: 784 -> 1500 -> 128 -> 10 -> 10 (logits)
     hidden: [1500, 128, 10]
-    activation: "gelu"
-    epochs: 10
+    activation: "relu"
+    epochs: 100
     batch_size: 128
     lr: 0.001
 
@@ -60,7 +60,7 @@ models:
     n_components: 10
     # Architecture: 1@28 -> 32@14 -> 64@7 -> 128@3 -> 10@3 -> GAP -> 10 (logits)
     channels: [32, 64, 128, 10]
-    activation: "gelu"  # gelu or relu
-    epochs: 25
+    activation: "relu"  # gelu or relu
+    epochs: 100
     batch_size: 128
     lr: 0.001

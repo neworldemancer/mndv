@@ -90,6 +90,20 @@ Input: 1x28x28
   -> Linear(10, 10)                                  <- logits for classification
 ```
 
+## Architecture
+
+The generator uses a two-environment architecture:
+
+- **`generate_datasets.py`** - Main script, runs in `mursvis_3.12` (no PyTorch)
+  - Handles PCA, UMAP projections directly
+  - For FCN/CNN: calls `run_torch.bat` to run in separate environment
+
+- **`generate_datasets_torch.py`** - PyTorch training/inference, runs in `mursvis_3.14`
+  - Called via `run_torch.bat` batch script
+  - Accepts input pickle, outputs embeddings pickle
+
+- **`run_torch.bat`** - Activates `mursvis_3.14` and runs torch script
+
 ## Skip Logic
 
 The generator implements smart skip logic:

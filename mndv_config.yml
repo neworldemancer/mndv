@@ -1,0 +1,28 @@
+# MNDV Display Configuration
+
+# Display clients - external processes that receive point info via ZMQ
+# For each name, MNDV looks for {name}_display_client.py and spawns it
+displays:
+  clients:
+    - image       # -> spawns image_display_client.py
+    # - histogram  # -> would spawn histogram_display_client.py (if exists)
+
+# ZMQ settings for render clients
+zmq:
+  default_port: 5555
+  port_retry_count: 1000
+
+# Rendering defaults
+rendering:
+  default_point_size: 30
+  default_background: [0.1, 0.1, 0.15]
+
+# Animation defaults
+animation:
+  default_fps: 30
+  auto_fps: false
+
+# Data projection settings
+projection:
+  n_rotations: 5
+  n_steps: 30

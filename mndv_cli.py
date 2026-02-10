@@ -804,7 +804,6 @@ class Open3DRenderClient:
         # Register with host
         self._send({
             'type': 'REGISTER',
-            'client_id': self.client_id,
             'width': self.width,
             'height': self.height
         })

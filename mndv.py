@@ -24,7 +24,47 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage, QIntValidator
 
+import yaml
 import mndv_data as nd_data
+
+
+def load_config(config_path=None):
+    """Load MNDV configuration from YAML file.
+
+    Args:
+        config_path: Path to config file. If None, looks for mndv_config.yml
+                     in the same directory as this script.
+
+    Returns:
+        Config dict with defaults for missing values.
+    """
+    defaults = {
+        'displays': {
+            'image_viewer': {'enabled': True, 'size': [320, 450]}
+        },
+        'zmq': {'default_port': 5555, 'port_retry_count': 1000},
+        'rendering': {'default_point_size': 30, 'default_background': [0.1, 0.1, 0.15]},
+        'animation': {'default_fps': 30, 'auto_fps': False},
+        'projection': {'n_rotations': 5, 'n_steps': 30},
+    }
+
+    if config_path is None:
+        config_path = pl.Path(__file__).parent / 'mndv_config.yml'
+
+    if pl.Path(config_path).exists():
+        try:
+            with open(config_path, 'r') as f:
+                loaded = yaml.safe_load(f) or {}
+            # Merge with defaults
+            for key, value in loaded.items():
+                if isinstance(value, dict) and key in defaults:
+                    defaults[key].update(value)
+                else:
+                    defaults[key] = value
+        except Exception as e:
+            log.warning(f"Error loading config: {e}, using defaults")
+
+    return defaults
 
 
 def setup_logger():
@@ -104,7 +144,7 @@ FIELD_WIDTH_MIN, FIELD_WIDTH_MAX, FIELD_WIDTH_DEFAULT = 5, 500, 50  # 0.05 to 5.
 class ZMQHostThread(QThread):
     """Thread for ZMQ ROUTER server."""
 
-    client_registered = pyqtSignal(int, int, int)  # client_id, width, height
+    client_registered = pyqtSignal(str, int, int)  # client_id, width, height
     image_received = pyqtSignal(int, bytes, tuple, float)  # client_id, data, shape, render_ms
     response_received = pyqtSignal(int, dict)  # client_id, response
     port_bound = pyqtSignal(int)  # Emits actual port after successful bind
@@ -141,10 +181,12 @@ class ZMQHostThread(QThread):
         self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
 
         # Try binding, incrementing port if in use
+        # Bind to all interfaces so both WSL clients and local display clients can connect
         max_attempts = 1000
         for attempt in range(max_attempts):
             try:
-                self.socket.bind(f"tcp://{self.ip}:{self.port}")
+                # self.socket.bind(f"tcp://0.0.0.0:{self.port}")
+                self.socket.bind(f"tcp://*:{self.port}")
                 break
             except zmq.ZMQError as e:
                 if e.errno == zmq.EADDRINUSE and attempt < max_attempts - 1:
@@ -170,7 +212,7 @@ class ZMQHostThread(QThread):
                             msg = json.loads(data)
                             self._handle_message(identity, msg)
                         except Exception as e:
-                            log.info(f" Parse error: {e}")
+                            log.info(f" Parse error: {e}, identity: {identity}, message: {message}")
 
             except Exception as e:
                 if self.running:
@@ -182,14 +224,21 @@ class ZMQHostThread(QThread):
         """Handle message from client."""
         client_id = msg.get('client_id', -1)
         msg_type = msg.get('type', '')
+        if 'image_bytes' not in msg:
+            log.debug(f"Received message from client={identity}, msg={msg}")
 
-        if msg_type == 'REGISTER':
+        # Handle display client registration (string IDs like "display:image")
+        if msg_type == 'REGISTER_DISP':
+            self.clients[identity] = client_id
+            log.info(f" Display client '{client_id}' registered")
+            self.client_registered.emit(client_id, 0, 0)
+        elif msg_type == 'REGISTER':
             self.clients[identity] = client_id
             self.in_flight[client_id] = 0  # Initialize in-flight counter
             width = msg.get('width', 800)
             height = msg.get('height', 600)
             log.info(f" Client {client_id} registered (identity={identity})")
-            self.client_registered.emit(client_id, width, height)
+            self.client_registered.emit(str(client_id), width, height)
 
             # Send any pending commands
             if client_id in self.pending_commands:
@@ -222,10 +271,10 @@ class ZMQHostThread(QThread):
         """Send command to specific client."""
         self.socket.send_multipart([identity, json.dumps(cmd).encode()])
 
-        # Track in-flight commands
+        # Track in-flight commands (only for numeric render clients)
         self.total_sent += 1
         client_id = self.clients.get(identity, -1)
-        if client_id >= 0:
+        if isinstance(client_id, int) and client_id >= 0:
             self.in_flight[client_id] = self.in_flight.get(client_id, 0) + 1
 
     def _log_queue_stats(self):
@@ -251,10 +300,14 @@ class ZMQHostThread(QThread):
                 self.pending_commands[client_id] = []
             self.pending_commands[client_id].append(cmd)
 
-    def send_to_all(self, cmd):
-        """Send command to all connected clients."""
+    def send_to_all(self, cmd, type_filter=None):
+        """
+        Send command to all connected clients.
+        type_filter: if specified, only send to clients whose ID starts with this string (e.g. "display" or 'client')
+        """
         for identity in self.clients:
-            self._send_to_client(identity, cmd)
+            if type_filter is None or type_filter in identity.decode():
+                self._send_to_client(identity, cmd)
 
     def remove_client(self, client_id):
         """Remove a client from tracking (when killed)."""
@@ -519,10 +572,13 @@ class ViewportWidget(QLabel):
 class MainWindow(QMainWindow):
     """Main window - ZMQ host with 2x2 viewport grid."""
 
-    def __init__(self, port=DEFAULT_PORT):
+    def __init__(self, port=DEFAULT_PORT, config=None):
         super().__init__()
         self.setWindowTitle("NDV Display (v3.7)")
         self.setGeometry(50, 50, 1400, 900)
+
+        # Load config
+        self.config = config or load_config()
 
         self.port = port
         self.num_clients = 0  # No clients initially - spawned on Generate
@@ -589,6 +645,60 @@ class MainWindow(QMainWindow):
         self.zmq_thread.start()
         log.info(" Ready - click Generate to spawn clients")
 
+        # Spawn display client processes (connect to same ZMQ server)
+        self.display_processes = []
+        self._spawn_display_clients()
+
+    def _spawn_display_clients(self):
+        """Spawn display client processes based on config."""
+        clients = self.config.get('displays', {}).get('clients', [])
+        script_dir = pl.Path(__file__).parent
+
+        for client_name in clients:
+            script_path = script_dir / f"{client_name}_display_client.py"
+            if script_path.exists():
+                log.info(f" Spawning display client: {client_name}")
+                try:
+                    proc = subprocess.Popen(
+                        [sys.executable, str(script_path), '--port', str(self.port), '--name', client_name],
+                        cwd=str(script_dir)
+                    )
+                    self.display_processes.append((client_name, proc))
+                except Exception as e:
+                    log.warning(f" Failed to spawn {client_name}: {e}")
+            else:
+                log.warning(f" Display client not found: {script_path}")
+
+    def _kill_display_clients(self):
+        """Terminate all display client processes."""
+        if not self.display_processes:
+            return
+
+        # Send quit message to all display clients via ZMQ
+        self._broadcast_to_displays({'type': 'quit'})
+        time.sleep(0.5)  # Give time to process quit
+
+        # Terminate processes
+        for name, proc in self.display_processes:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+                log.info(f" Display '{name}' terminated")
+            except:
+                try:
+                    proc.kill()
+                    log.info(f" Display '{name}' killed")
+                except:
+                    pass
+        self.display_processes.clear()
+
+    def _broadcast_to_displays(self, msg: dict):
+        """Send message to all registered display clients."""
+        log.debug(f" list(self.zmq_thread.clients.keys()) : {list(self.zmq_thread.clients.keys())}")
+        log.debug(f" list(self.zmq_thread.clients.values()) : {list(self.zmq_thread.clients.values())}")
+
+        self.zmq_thread.send_to_all(msg, type_filter='display')
+
     def _rebuild_clients(self, num_heads):
         """Rebuild clients and viewports for new head count."""
         if num_heads == self.num_clients:
@@ -628,6 +738,7 @@ class MainWindow(QMainWindow):
         if num_heads == 0:
             grid_cols = 0
             grid_rows = 0
+            # self.kill_all_clients() ToDO: recover gracefully to 0 hed as was before
             log.info(f" All clients destroyed")
         else:
             grid_cols = math.ceil(math.sqrt(num_heads))
@@ -663,12 +774,14 @@ class MainWindow(QMainWindow):
             self.initial_height = vp.render_height
 
         for i in range(old_count, num_heads):
+            # Use localhost if WSL host IP detection failed (mac/linux)
+            host_ip = self.wsl_host_ip or "localhost"
             cmd = [
                 "wsl",
                 "bash",
                 f"{WSL_SCRIPT_PATH}/mndv_cli_starter.sh",
                 str(i), str(self.initial_width), str(self.initial_height),
-                self.wsl_host_ip, str(self.port),
+                host_ip, str(self.port),
             ]
             log.info(f" Starting client {i}: {' '.join(cmd)}")
 
@@ -699,7 +812,7 @@ class MainWindow(QMainWindow):
     def _on_client_registered(self, client_id, width, height):
         """Handle client registration."""
         log.info(f" Client {client_id} ready ({width}x{height})")
-        self.status_label.setText(f"Clients: {len(self.zmq_thread.clients)}/{self.num_clients}")
+        self.status_label.setText(f"Clients: {len(self.zmq_thread.clients)}/{self.num_clients+1}")
 
     def _on_image_received(self, client_id, img_bytes, shape, render_ms):
         """Handle received image."""
@@ -747,6 +860,7 @@ class MainWindow(QMainWindow):
             if idx >= 0:
                 # Build label info string
                 label_info = ""
+                labels = {}
                 if hasattr(self, 'loaded_data') and self.loaded_data:
                     labels = self.loaded_data.get('labels', {})
                     if labels:
@@ -759,6 +873,16 @@ class MainWindow(QMainWindow):
 
                 log.info(f" Client {client_id}: Point at ({x},{y}) = index {idx}{label_info}")
                 self.point_label.setText(f"Point: {idx}{label_info} (client {client_id})")
+
+                # Broadcast to display clients
+                self._broadcast_to_displays({
+                    'type': 'point_query',
+                    'point_id': idx,
+                    'head': client_id,
+                    'client_id': client_id,
+                    'x': x,
+                    'y': y
+                })
             else:
                 log.info(f" Client {client_id}: No point at ({x},{y})")
                 self.point_label.setText(f"Point: -- (client {client_id})")
@@ -837,7 +961,7 @@ class MainWindow(QMainWindow):
         status_layout = QVBoxLayout()
         status_group.setLayout(status_layout)
 
-        self.status_label = QLabel(f"Clients: 0/{self.num_clients}")
+        self.status_label = QLabel(f"Clients: 0/{self.num_clients}+1")
         status_layout.addWidget(self.status_label)
 
         self.timing_label = QLabel("Render: -- ms")
@@ -1201,7 +1325,7 @@ class MainWindow(QMainWindow):
 
     def _do_send_frame_idx(self):
         """Actually send frame index to all clients."""
-        self.zmq_thread.send_to_all({'cmd': 'SET_FRAME_INDEX', 'index': self._pending_frame_idx})
+        self.zmq_thread.send_to_all({'cmd': 'SET_FRAME_INDEX', 'index': self._pending_frame_idx}, type_filter='client')
         self._last_sent_frame_idx = self._pending_frame_idx
         # Mark pending and schedule timer - if new requests come before timer fires,
         # they just update _pending_frame_idx; timer will send the latest
@@ -1235,7 +1359,7 @@ class MainWindow(QMainWindow):
         self.point_size_label.setText(f"{multiplier:.2f}x")
         # Divide by 15 for offscreen rendering scale
         actual_size = value / 15.0
-        self.zmq_thread.send_to_all({'cmd': 'SET_POINT_SIZE', 'size': actual_size})
+        self.zmq_thread.send_to_all({'cmd': 'SET_POINT_SIZE', 'size': actual_size}, type_filter='client')
         self._render_all()
 
     def _on_background_changed(self):
@@ -1243,19 +1367,19 @@ class MainWindow(QMainWindow):
         r = self.red_slider.value() / 100.0
         g = self.green_slider.value() / 100.0
         b = self.blue_slider.value() / 100.0
-        self.zmq_thread.send_to_all({'cmd': 'SET_BACKGROUND', 'r': r, 'g': g, 'b': b})
+        self.zmq_thread.send_to_all({'cmd': 'SET_BACKGROUND', 'r': r, 'g': g, 'b': b}, type_filter='client')
         self._render_all()
 
     def _on_perspective_changed(self, state):
         """Handle perspective toggle."""
         is_perspective = (state == Qt.CheckState.Checked.value)
-        self.zmq_thread.send_to_all({'cmd': 'SET_PROJECTION', 'perspective': is_perspective})
+        self.zmq_thread.send_to_all({'cmd': 'SET_PROJECTION', 'perspective': is_perspective}, type_filter='client')
         self._render_all()
 
     def _on_show_field_changed(self, state):
         """Handle show field checkbox."""
         show = (state == Qt.CheckState.Checked.value)
-        self.zmq_thread.send_to_all({'cmd': 'SET_SHOW_FIELD', 'show': show})
+        self.zmq_thread.send_to_all({'cmd': 'SET_SHOW_FIELD', 'show': show}, type_filter='client')
         self._render_all()
 
     def _on_field_scale_changed(self, value):
@@ -1263,7 +1387,7 @@ class MainWindow(QMainWindow):
         # Slider range 1-200 maps to 0.01x-2.0x
         size = value / 100.0
         self.field_scale_label.setText(f"{size:.2f}x")
-        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_SCALE', 'size': size})
+        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_SCALE', 'size': size}, type_filter='client')
         self._render_all()
 
     def _on_field_color_changed(self, value):
@@ -1271,7 +1395,7 @@ class MainWindow(QMainWindow):
         # Slider range 0-100 maps to 0.0-1.0 grayscale
         gray = value / 100.0
         self.field_color_label.setText(f"{gray:.2f}")
-        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_COLOR', 'gray': gray})
+        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_COLOR', 'gray': gray}, type_filter='client')
         self._render_all()
 
     def _on_field_line_width_changed(self, value):
@@ -1281,7 +1405,7 @@ class MainWindow(QMainWindow):
         line_width_factor = 1. if is_perspective else 10.
         width = value / 100.0
         self.field_line_width_label.setText(f"{width:.2f}")
-        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_LINE_WIDTH', 'width': width * line_width_factor})
+        self.zmq_thread.send_to_all({'cmd': 'SET_FIELD_LINE_WIDTH', 'width': width * line_width_factor}, type_filter='client')
         self._render_all()
 
     def _on_rendering_changed(self, _=None):
@@ -1301,7 +1425,7 @@ class MainWindow(QMainWindow):
         self.shadow_type_combo.setEnabled(shadow_enabled)
 
         # Send all rendering settings to clients
-        self.zmq_thread.send_to_all(self._build_rendering_cmd())
+        self.zmq_thread.send_to_all(self._build_rendering_cmd(), type_filter='client')
         self._render_all()
 
     def _flush_auto_fps_images(self):
@@ -1398,7 +1522,7 @@ class MainWindow(QMainWindow):
             'azimuth': default_azimuth,
             'elevation': default_elevation,
             'center': default_center
-        })
+        }, type_filter='client')
         self._render_all()
 
     def _generate_test_data(self):
@@ -1486,6 +1610,25 @@ class MainWindow(QMainWindow):
         # Store data for rebuild
         self.loaded_data = data
         self.current_data_path = file_path
+
+        # Broadcast sample file info to display clients
+        samples_file = data.get('samples_file')
+        if samples_file:
+            data_dir = str(pl.Path(file_path).parent)
+            # Convert numpy arrays in labels to lists for JSON serialization
+            labels = {}
+            for k, v in data.get('labels', {}).items():
+                if hasattr(v, 'tolist'):
+                    labels[k] = v.tolist()
+                else:
+                    labels[k] = v
+            self._broadcast_to_displays({
+                'type': 'load_samples',
+                'samples_file': samples_file,
+                'data_dir': data_dir,
+                'labels': labels
+            })
+            log.info(f" Broadcast samples file to displays: {samples_file}")
 
         # Update UI inputs
         self.heads_input.setText(str(num_heads))
@@ -1615,7 +1758,7 @@ class MainWindow(QMainWindow):
         """Handle color mode change - rebuild all projections."""
         color_mode = self.color_mode_combo.currentText()
         self.zmq_thread.send_to_all({'cmd': 'SET_COLOR_MODE',
-                                     'color_mode': color_mode})
+                                     'color_mode': color_mode}, type_filter='client')
         self._render_all()
 
     def _on_norm_mode_changed(self):
@@ -1648,6 +1791,9 @@ class MainWindow(QMainWindow):
                 proc.wait(timeout=2)
             except:
                 proc.kill()
+
+        # Terminate display processes
+        self._kill_display_clients()
 
         log.info(" All clients terminated")
         event.accept()
