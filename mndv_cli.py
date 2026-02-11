@@ -886,7 +886,7 @@ def setup_logger(client_id):
     logger.setLevel(logging.DEBUG)
 
     # File handler with immediate flush (buffering=1 for line buffering)
-    fh = logging.FileHandler(log_file, mode='w')
+    fh = logging.FileHandler(log_file, mode='w', encoding='utf-8')
     fh.setLevel(logging.DEBUG)
 
     # Console handler

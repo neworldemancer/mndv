@@ -94,7 +94,7 @@ def setup_logger():
     logger.setLevel(logging.DEBUG)
 
     # File handler
-    fh = logging.FileHandler(log_file, mode='w')
+    fh = logging.FileHandler(log_file, mode='w', encoding='utf-8')
     fh.setLevel(logging.DEBUG)
 
     # Console handler

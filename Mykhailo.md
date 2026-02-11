@@ -69,6 +69,7 @@ NDV Display v3.7.2 patch - see `todo_3.7.2_release.md` for details:
 ## Cheat-sheet
 
 git tag -a v3.7 -m "Release v3.7"
+git push origin --tags
 
 git remote add origin git@github.com:neworldemancer/mndv.git
 git branch -M main

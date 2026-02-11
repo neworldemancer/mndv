@@ -34,7 +34,7 @@ def setup_logger(name="image_display"):
     logger.setLevel(logging.DEBUG)
     
     # File handler
-    fh = logging.FileHandler(log_file, encoding='utf-8')
+    fh = logging.FileHandler(log_file, mode='w', encoding='utf-8')
     fh.setLevel(logging.DEBUG)
     fh.setFormatter(logging.Formatter('%(asctime)s | %(levelname)s | %(message)s'))
     logger.addHandler(fh)
@@ -112,7 +112,7 @@ class ZMQDisplayClient(QThread):
                     msg = self.socket.recv_json()
                     log.debug(f"Received: {msg}")
                     response = {'ok': True}
-                    cmd = msg.get('cmd', '')
+                    cmd = msg.get('type', msg.get('cmd', ''))
                     if 'QUIT' == cmd:
                         response['quit'] = True
                     elif cmd == 'PING':
