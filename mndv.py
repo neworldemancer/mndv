@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QListWidget, QListWidgetItem, QDialogButtonBox,
                              QSpinBox, QFormLayout, QFrame)
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
-from PyQt6.QtGui import QPixmap, QImage, QIntValidator
+from PyQt6.QtGui import QPixmap, QImage, QIntValidator, QIcon
 
 import yaml
 import mndv_data as nd_data
@@ -144,7 +144,10 @@ def get_wsl_host_ip():
 # Config
 DEFAULT_PORT = 5555
 N_POINTS = 500
-WSL_SCRIPT_PATH = "/mnt/d/development/Transformer_MSU_scripts"
+
+SCRIPT_PATH = pl.Path(__file__).parent.resolve()
+SCRIPT_PATH = "".join([v if i>0 else v.lower() for i,v in enumerate(str(SCRIPT_PATH).replace("\\", "/").split(":"))])
+WSL_SCRIPT_PATH = "/mnt/" + SCRIPT_PATH  # "/mnt/d/development/Transformer_MSU_scripts"
 
 # Slider constants
 DEFAULT_BACKGROUND = np.array([0.1, 0.1, 0.1])
@@ -763,6 +766,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("NDV Display (v3.7)")
         self.setGeometry(50, 50, 1400, 900)
+        self.setWindowIcon(QIcon(str(pl.Path(__file__).parent / "ico" / "MNDV.ico")))
 
         # Load config
         self.config = config or load_config()
@@ -931,7 +935,6 @@ class MainWindow(QMainWindow):
         if num_heads == 0:
             grid_cols = 0
             grid_rows = 0
-            # self.kill_all_clients() ToDO: recover gracefully to 0 hed as was before
             log.info(f" All clients destroyed")
         else:
             grid_cols = math.ceil(math.sqrt(num_heads))
@@ -1069,7 +1072,7 @@ class MainWindow(QMainWindow):
 
                 # Broadcast to display clients
                 self._broadcast_to_displays({
-                    'type': 'point_query',
+                    'type': 'POINT_QUERY',
                     'point_id': idx,
                     'head': client_id,
                     'client_id': client_id,
@@ -1855,7 +1858,7 @@ class MainWindow(QMainWindow):
                 else:
                     labels[k] = v
             self._broadcast_to_displays({
-                'type': 'load_samples',
+                'type': 'LOAD_SAMPLES',
                 'samples_file': 'samples.pkl',
                 'data_dir': str(ds_dir),
                 'labels': labels

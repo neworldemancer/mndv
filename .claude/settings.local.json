@@ -19,7 +19,10 @@
       "mcp__plugin_serena_serena__think_about_whether_you_are_done",
       "mcp__plugin_serena_serena__insert_after_symbol",
       "mcp__plugin_serena_serena__replace_symbol_body",
-      "Bash(findstr:*)"
+      "Bash(findstr:*)",
+      "Bash(git show:*)",
+      "Bash(git log:*)",
+      "Bash(dir:*)"
     ]
   },
   "outputStyle": "default"

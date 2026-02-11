@@ -1,0 +1,124 @@
+# Changelog
+
+All notable changes to NDV Display (Native-Dimensional Visualizer) are documented in this file.
+
+## Releases
+
+| Version | Date       | Highlights |
+|---------|------------|------------|
+| v3.7.1  | 2026-02-11 | Structured datasets, display clients, improved UX |
+| v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
+| v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
+| v3.6.0  | 2026-01-20 | ZMQ client-server architecture |
+
+---
+
+## (v3.7.1)
+
+### Added
+- Structured dataset storage with nd.pkl, samples.pkl, frames_info.pkl
+- Sample display interface and image display client for point inspection
+- Auto-FPS mode for smoother animation rendering
+- Multi-instance easy starting
+
+### Changed
+- Unified client interfaces (renamed rendering clients to head_renderer)
+- Improved logging with traceback support
+- Unified sample datasets generation
+
+### Fixed
+- Bug fix for data crash when no vectors present
+
+---
+
+## [v3.7] - 2026-02-02
+
+N-dimensional point cloud visualization via datatour projections.
+
+### Added
+- Load external Nd scalar + vector pointcloud data
+- GrandTour projection approach via datatour library
+- Color modes: point_id, random, z_depth, label-based, one-vs-rest
+- Normalization modes: center, cube
+- Data import interface for third-party data
+- Server IP identification without WSL (Mac/Linux support)
+- Collaborative guidelines formalized (Mykhailo.md)
+
+### Changed
+- Refactored normals to vector field system
+- Different line width scaling for orthographic projection (10x wider)
+- Replaced prints with logging throughout
+- Increased waiting time for clients
+- Enforced LF line endings via .gitattributes
+
+### Fixed
+- Projection regeneration upon color mode change
+- Avoided frame regeneration for same loaded data
+
+### Removed
+- Old/test versions cleaned up
+- Non-essential normalization modes eliminated
+
+---
+
+## [v3.6.1] - 2026-01-21
+
+Dynamic grid layout and improved UX.
+
+### Added
+- Dynamic heads: 0-16 viewports with auto-sized NxM grid
+- Auto-detect WSL host IP from ipconfig
+- Line width slider (0.05-5.0) for normal vectors
+- Point label display for mid-click query results
+- Points count spinbox
+- Auto-render after client loads frames
+- Support for running locally without WSL on Linux/Mac
+
+### Changed
+- Replaced spinboxes with text inputs for heads/points
+- Renamed "Generate" button to "Test"
+- Tidied up UI with render options
+
+### Fixed
+- Background color on point ID rendering
+- Removed killed clients from ZMQ tracking
+- Fixed render defaults
+- Send resize and default render options before first render
+
+---
+
+## [v3.6.0] - 2026-01-20
+
+ZMQ-based client-server architecture with multi-viewport rendering.
+
+### Added
+- ZMQ ROUTER/DEALER communication between Windows host and WSL clients
+- Off-screen rendering clients running in WSL
+- Multi-window multi-data visualization (2x2 viewport grid)
+- Camera controls: left-drag rotate, wheel zoom
+- Render throttling to prevent queue overflow
+
+### Changed
+- Decoupled UI (Windows/Qt) from rendering (WSL/Open3D)
+- ZMQ queue optimization for render performance
+
+---
+
+## Pre-v3.6 History
+
+### v3.5 - Dead Branch
+- Attempted multi-window via multiple Open3D instances
+- Abandoned due to Open3D limitations
+
+### v3.4 - Working Dev Reference
+- Single Open3D window with PyQt6 controls
+- Offscreen rendering captured to Qt widget
+- Mouse controls for camera manipulation
+
+### v3.3 and earlier
+- Initial visualization implementations
+- Performance and stability improvements
+- Basic docstrings and readme
+
+### Initial Commit
+- Transformer MSU visualization scripts

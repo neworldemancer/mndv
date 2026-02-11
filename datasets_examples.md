@@ -17,19 +17,32 @@ python generate_datasets.py --force
 
 ## Output Files
 
-Generated files follow the pattern `{dataset}z_{model}.pkl`:
-- `mnistz_pca10.pkl` - MNIST with PCA projection to 10D
-- `mnistz_umap10.pkl` - MNIST with UMAP projection to 10D
-- `mnistz_fcn10.pkl` - MNIST with FCN embedding to 10D
-- `mnistz_cnn10.pkl` - MNIST with CNN embedding to 10D
-- `fmnistz_pca10.pkl` - Fashion-MNIST with PCA projection to 10D
+Generated datasets are organized in subdirectories under `datasets/`:
+
+```
+datasets/
+  {dataset}z_{model}/          # e.g., mnistz_pca10/
+    ├── nd.pkl                 # Nd data (points, fields, colors, labels)
+    ├── samples.pkl            # Sample images for display client
+    ├── frames_info.pkl        # Index: frames_id -> {n_rot, n_steps, n_heads}
+    └── frames_00001/          # Pre-generated projection frames
+        ├── h000_center.pkl    # Head 0, center normalization
+        └── h000_cube.pkl      # Head 0, cube normalization
+```
+
+Example datasets:
+- `datasets/mnistz_pca10/` - MNIST with PCA projection to 10D
+- `datasets/mnistz_umap10/` - MNIST with UMAP projection to 10D
+- `datasets/mnistz_fcn10/` - MNIST with FCN embedding to 10D
+- `datasets/mnistz_cnn10/` - MNIST with CNN embedding to 10D
+- `datasets/fmnistz_pca10/` - Fashion-MNIST with PCA projection to 10D
 - etc.
+
+Neural network weights are stored separately in `models/`.
 
 ### Sample Subsets for Manual Inspection
 
-For each dataset, a samples file is also saved: `{dataset}_samples.pkl`
-- `mnist_samples.pkl` - Selected MNIST samples
-- `fmnist_samples.pkl` - Selected Fashion-MNIST samples
+Each dataset directory contains a `samples.pkl` file for manual inspection:
 
 Each samples file contains:
 ```python
@@ -47,48 +60,10 @@ Each samples file contains:
 The samples filename is also stored in each generated `.pkl` file under the `samples_file` key,
 so MNDV can locate and load the corresponding raw samples for inspection.
 
-Example usage for inspection:
-```python
-import pickle
-import matplotlib.pyplot as plt
-
-with open('mnist_samples.pkl', 'rb') as f:
-    samples = pickle.load(f)
-
-# View first 10 samples
-fig, axes = plt.subplots(2, 10, figsize=(15, 3))
-for i in range(10):
-    axes[0, i].imshow(samples['images'][i], cmap='gray')
-    axes[0, i].set_title(f"Label: {samples['labels'][i]}")
-    axes[0, i].axis('off')
-    axes[1, i].imshow(samples['images_zoomed'][i], cmap='gray')
-    axes[1, i].set_title("Zoomed")
-    axes[1, i].axis('off')
-plt.tight_layout()
-plt.show()
-```
 
 ## Neural Network Architectures
+architectures are parametrized in the yaml file
 
-### FCN (Fully Connected Network)
-```
-Input: 784 (flattened 28x28)
-  -> Linear(784, 1500) -> GELU
-  -> Linear(1500, 128) -> GELU
-  -> Linear(128, 10) -> GELU  <- EMBEDDING OUTPUT (10D)
-  -> Linear(10, 10)          <- logits for classification
-```
-
-### CNN (Convolutional Neural Network)
-```
-Input: 1x28x28
-  -> Conv2d(1, 32, 3, pad=1) -> GELU -> MaxPool(2)   # 32x14x14
-  -> Conv2d(32, 64, 3, pad=1) -> GELU -> MaxPool(2)  # 64x7x7
-  -> Conv2d(64, 128, 3, pad=1) -> GELU -> MaxPool(2) # 128x3x3
-  -> Conv2d(128, 10, 1)                              # 10x3x3
-  -> GlobalAvgPool                                   <- EMBEDDING OUTPUT (10D)
-  -> Linear(10, 10)                                  <- logits for classification
-```
 
 ## Architecture
 
@@ -107,8 +82,9 @@ The generator uses a two-environment architecture:
 ## Skip Logic
 
 The generator implements smart skip logic:
-1. **Output files**: If `mnistz_pca10.pkl` exists, that combination is skipped
+1. **Output files**: If `datasets/mnistz_pca10/nd.pkl` exists, that combination is skipped, unless `--force` is used
 2. **Neural weights**: If `models/fcn_base_mnist.pt` exists, training is skipped (weights loaded instead)
+3. **Frame files**: If `frames_info.pkl` already has matching n_rot/n_steps, frame generation is skipped
 
 Neural network weights are saved with the model's `name` field:
 - `models/fcn_{name}_{dataset}.pt` - e.g., `fcn_base_mnist.pt`
@@ -116,39 +92,8 @@ Neural network weights are saved with the model's `name` field:
 
 This allows multiple model variants (different architectures, hyperparameters) to coexist.
 
-Use `--force` to override and regenerate everything.
-
-## TODOs
-
-### Additional Datasets
-- [ ] CIFAR-10 (10 classes, 32x32 color images)
-- [ ] SVHN (Street View House Numbers)
-- [ ] EMNIST (Extended MNIST with letters)
-- [ ] Kuzushiji-MNIST (Japanese characters)
-
-### Additional Projection Methods
-- [ ] Transformer-based projector (attention embeddings)
-- [ ] VAE latent space projector
-- [ ] Autoencoder embeddings
-- [ ] t-SNE (for comparison, though slow)
-- [ ] Isomap / LLE (manifold learning)
-
-### Improvements
-- [ ] Hyperparameter tuning for neural models (learning rate, architecture)
-- [ ] Multi-head support (different random samples per head)
-- [ ] Progress bars with tqdm
-- [ ] Parallel processing for dataset generation
-- [ ] Support for non-square images
-- [ ] Configurable zoom factors per dataset
-- [ ] Cross-validation training for more robust embeddings
-- [ ] Model checkpointing during training
-- [ ] TensorBoard logging for training metrics
-
-### Validation
-- [ ] Automated testing of generated files
-- [ ] Embedding quality metrics (silhouette score, cluster separation)
-- [ ] Visualization of zoom vector fields
-- [ ] Comparison between projection methods
+Use `--force` to override and regenerate data files.
+To regenerate models, delete the corresponding weights file in `models/` and run with `--force` to retrain and regenerate data files that depend on it.
 
 ## Custom Configuration Example
 
@@ -186,3 +131,15 @@ models:
     epochs: 15
     batch_size: 128
 ```
+
+To configure frame generation:
+
+```yaml
+# Frame generation settings
+generate_frames: true         # Enable/disable frame generation
+frames:
+  n_rot: 10                   # Number of rotation axes
+  n_steps: 180                # Steps per rotation (total frames = n_rot * n_steps)
+```
+
+Frame files are generated for all normalization modes (`center`, `cube`) and stored in `frames_{id}/` subdirectories.

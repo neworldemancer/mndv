@@ -38,7 +38,7 @@ Point cloud visualizer for n-dimensional scatter plot/vector field data using Py
 without explicit dimensionality reduction - by observing data in native dimension - through a set of 
 (2+rest)-D projections of original data.
 
-**Current In-development Version:** v3.7 Development (Jan 2026)
+**Current Version:** v3.7 Release (Feb 2026)
 
 ## Data Format
 
@@ -93,20 +93,23 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
   - `mndv_cli_starter.sh` - Helper script to launch WSL clients
 
 ### v3.7 - N-Dimensional Visualization (datatour)
-- **Status**: Development (Jan-Feb 2026)
+- **Status**: Release (Feb 2026)
 - N-dimensional point cloud visualization via datatour projections
 - Projects Nd points to animated 3D frame sequences
 - Color modes: point_id, random, z_depth, label-based, one-vs-rest
-- Normalization modes: none, center, std, sphere, cube (applied before projection)
+- Normalization modes: center, cube (applied before projection)
 - Pre-generates all norm projections for instant switching
 - Save/Load Nd data files (pickle format)
+- Structured dataset storage: `datasets/{dsname}/nd.pkl, samples.pkl, frames_info.pkl, frames_*/`
+- Display clients: sample inspector for middle-click point queries
 - UI tabs: Display, View, Data
 - Auto-increment ZMQ port on bind failure (up to 1000 attempts)
 - Auto FPS mode: next frame triggers immediately on render complete (max throughput)
 - Files:
   - `mndv.py` - Windows Qt host with datatour integration
   - `mndv_data.py` - Data generation and I/O module
-  - `mndv_cli.py` - WSL render client
+  - `mndv_cli.py` - WSL render client (head_renderer)
+  - `image_display_client.py` - Display client for sample inspection
   - `mndv_cli_starter.sh` - Helper script to launch WSL clients
   - `m.bat` / `m.sh` - Quick launch scripts with env activation
 
@@ -115,54 +118,72 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
 ```
 Windows (Qt Host)                    WSL (Render Clients)
 +------------------+                 +------------------+
-| PyQt6 MainWindow |                 | Client 0         |
+| PyQt6 MainWindow |                 | head_renderer-0  |
 |   +----------+   |    ZMQ ROUTER   |   Open3D         |
 |   | Viewport0|<--+-----------------+-->OffscreenRender|
 |   +----------+   |    /DEALER      +------------------+
 |   | Viewport1|<--+----+            +------------------+
-|   +----------+   |    |            | Client 1         |
+|   +----------+   |    |            | head_renderer-1  |
 |   | Viewport2|<--+----+            |   Open3D         |
 |   +----------+   |    |            +------------------+
 |   | Viewport3|<--+----+            +------------------+
-|   +----------+   |                 | Client 2, 3...   |
-|   |ControlPnl|   |                 +------------------+
-+------------------+
+|   +----------+   |    |            | head_renderer-N  |
+|   |ControlPnl|   |    |            +------------------+
++------------------+    |
+                        |            Windows (Display Clients)
+                        |            +------------------+
+                        +----------->| display-image    |
+                                     |   Sample viewer  |
+                                     +------------------+
+```
 
-Data Flow (v3.6.1):
-1. Host generates frames, writes to temp/frames_h{i}.pkl (per head)
-2. Host sends LOAD_FRAMES_FILE command (relative path)
-3. Clients load pickle, store frames locally
-4. Host sends camera/render commands
-5. Clients render, return image bytes via ZMQ
+**Client Types:**
+- `head_renderer-{id}` - WSL render clients for 3D visualization
+- `display-{type}` - Display clients for auxiliary features (e.g., sample inspection)
 
-Data Flow (v3.7 - Nd visualization):
-1. Host loads/generates Nd data (points, normals, colors)
-2. For each norm mode: normalize Nd data, project via datatour, save frames
-3. Frame files: temp/frames_h{head}_{norm}.pkl
-4. Host sends LOAD_FRAMES_FILE for selected norm mode
-5. Norm change = load different file (instant), color change = regenerate all
+**Data Flow (v3.7 - Pre-generated datasets):**
+1. `generate_datasets.py` creates structured datasets in `datasets/{dsname}/`
+2. Host loads nd.pkl, shows dialog to select frame configuration
+3. Host sends LOAD_FRAMES_FILE pointing to `datasets/{dsname}/frames_{id}/h{head}_{norm}.pkl`
+4. Render clients load frames, host sends camera/render commands
+5. Clients render, return images via ZMQ
+6. On middle-click: host queries point index, sends to display clients with sample data
+
+**Data Flow (v3.7 - Custom data via Load button):**
+1. Host loads nd.pkl from selected dataset directory
+2. Host generates frames or allows user to select pre-generated frames from same dataset directory
+3. Same flow as above from step 3
 ```
 
 ### ZMQ Protocol
 
-Commands (Host -> Client):
+**Naming convention:** Commands (host -> client) use UPPERCASE, responses (client -> host) use lowercase.
+
+**Commands (Host -> Render Clients `head_renderer-*`):**
 - `LOAD_FRAMES_FILE` - Load frames from pickle file (path relative to script)
 - `SET_FRAME_INDEX` - Select which frame to display
 - `SET_CAMERA` - Set camera distance/azimuth/elevation/center (supports pan)
 - `SET_PROJECTION` - Toggle perspective/orthographic projection
 - `SET_BACKGROUND` - Set background RGB
 - `SET_POINT_SIZE` - Set point size
-- `SET_SHOW_NORMALS` - Toggle normal vector visualization
-- `SET_NORMAL_SIZE` - Set normal line length multiplier
-- `SET_NORMAL_COLOR` - Set normal line grayscale color
-- `SET_LINE_WIDTH` - Set normal line width
-- `SET_RENDERING` - Configure View rendering options (MSAA, AA, AO, shadows, post-processing)
+- `SET_COLOR_MODE` - Switch color mode
+- `SET_SHOW_FIELD` - Toggle vector field display
+- `SET_FIELD_SCALE` - Set field vector line length
+- `SET_FIELD_COLOR` - Set field vector line color (grayscale)
+- `SET_FIELD_LINE_WIDTH` - Set field vector line width
+- `SET_RENDERING` - Configure rendering options (MSAA, AA, AO, shadows, post-processing)
 - `QUERY_POINT` - Query point index at (x, y) via ID map render (middle-click)
 - `RESIZE` - Resize render buffer
 - `RENDER` - Request rendered image
 - `QUIT` - Shutdown client
 
-Responses (Client -> Host):
+**Commands (Host -> Display Clients `display-*`):**
+- `LOAD_SAMPLES` - Load samples file for inspection
+- `CLEAR_SAMPLES` - Clear loaded samples
+- `POINT_QUERY` - Show sample at given point index
+- `QUIT` - Shutdown client
+
+**Responses (Render Client -> Host):**
 - `ok: true/false` - Command success
 - `image_bytes` - Hex-encoded rendered image (for RENDER)
 - `frame_count` - Number of loaded frames (for LOAD_FRAMES_FILE)
@@ -170,9 +191,8 @@ Responses (Client -> Host):
 
 ### Limitations
 
-- **No transparency/alpha** - Point clouds use RGB only (no RGBA support)
-- **Uniform point size** - All points share the same size (no per-point sizing)
-- **Point size range** - 1-300 (scaled by /15 for offscreen rendering)
+- **No transparency/alpha** - Point clouds use RGB only (no RGBA support, using own shader seems to require C++ extension compilation and then loading into Python)
+- **Uniform point size** - All points share the same size (no per-point sizing, same as above)
 
 ### Known Issues / Workarounds
 
@@ -185,6 +205,12 @@ Responses (Client -> Host):
 **Windows (Qt Host):**
 ```bash
 mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt6 open3d pyzmq
+
+mamba create -n mursvis_3.14 --use-uv python==3.14 numpy
+mamba activate mursvis_3.14
+pip install torch torchvision
+mamba deactivate
+mamba activate mursvis_3.12  # default env for host and dataset generation
 ```
 
 **WSL (Render Clients):**
@@ -200,11 +226,23 @@ Tested versions (Jan 2026):
 - PyQt6 6.x
 - pyzmq 26.x
 
+
+**MAC Users:**
+- The host application should run on Mac with minor adjustments (e.g., using `python3` instead of `python`, adjusting paths, etc.)
+- The render clients can run natively on same environment, hopefully same for torch for data generation
+
 ## Running NDV Display
 
 ```bash
 # On Windows - starts Qt host (clients spawn dynamically)
-python mndv.py
+# python mndv.py
+#or even better just run 
+m.bat
+#or
+m.sh
+#which activates conda env and runs the app. 
+# on windows it also ensures that the WSL is started before the app tries to query WSL router IP detection.
+
 ```
 
 Usage:
@@ -217,23 +255,36 @@ Usage:
 ## File Structure
 
 ```
-# v3.6.1 Release
-mndv.py                  # Qt host with ZMQ server (release)
-mndv_cli.py              # WSL render client (release)
-mndv_cli_starter.sh      # Helper script to launch WSL client
+# v3.7 Release - Main Application
+mndv.py                     # Qt host + ZMQ server + data management
+mndv_data.py                # Data management module (pure functions)
+mndv_cli.py                 # WSL render client (head_renderer)
+image_display_client.py     # Display client for sample inspection
+mndv_cli_starter.sh         # Helper script to launch WSL clients
+mndv_config.yml             # Host configuration (timing, defaults)
+m.bat                       # Quick launch (Windows cmd, activates conda)
+m.sh                        # Quick launch (Git Bash, activates conda)
 
-# v3.7 Release
-mndv.py              # Qt host with datatour integration
-mndv_data.py         # Data generation and I/O module
-mndv_cli.py          # WSL render client (same as v3.6.1)
-mndv_cli_starter.sh  # Helper script to launch WSL clients
-m.bat                # Quick launch (Windows cmd, activates conda)
-m.sh                 # Quick launch (Git Bash, activates conda)
+# Dataset Generation
+generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN)
+generate_datasets_torch.py  # PyTorch training (called via run_torch.bat)
+datasets_config.yml         # Dataset generation configuration
+run_torch.bat               # Activates torch env and runs training
 
-# Runtime
-temp/frames_h*.pkl       # v3.6: Frame data per head
-temp/frames_h*_*.pkl     # v3.7: Frame data per head and norm mode
-logs/log_cl_*.log        # Client & server logs for debugging
+# Dataset Storage Structure
+datasets/
+  {dsname}/                 # e.g., mnistz_pca10/
+    ├── nd.pkl              # Nd data (points, fields, colors, labels)
+    ├── samples.pkl         # Sample images for display client
+    ├── frames_info.pkl     # Index: frames_id -> {n_rot, n_steps, n_heads}
+    └── frames_00001/       # Pre-generated projection frames
+        ├── h000_center.pkl
+        └── h000_cube.pkl
+
+# Runtime Directories
+models/                  # Neural network weights for FCN/CNN
+logs/                    # Host and client logs
+temp/                    # Transient data (custom data frames)
 ```
 
 ## Architecture Decisions
@@ -244,14 +295,11 @@ logs/log_cl_*.log        # Client & server logs for debugging
 - Decouples UI (Windows/Qt) from rendering (WSL/Open3D)
 
 **Why render-in-flight gating?**
-- Rapid mouse interactions can flood the command queue
+- Rapid mouse interactions can flood the command queue with RENDER requests
+- RENDER is the most expensive command (rendering takes ~30-100ms), even a handful of rapid requests can cause backpressure and limit client responsiveness
 - Single in-flight render per viewport prevents backpressure
-- Other commands (SET_CAMERA, SET_FRAME_INDEX) can flow freely
-
-**Why normals from data (not auto-estimated)?**
-- User controls the normal vectors for their specific data
-- Avoids expensive KDTree computation on every frame
-- More accurate normals for domain-specific visualizations
+- Other commands (SET_CAMERA, SET_FRAME_INDEX) can flow freely, updating the state for the next render without overwhelming the client
+- Since change of renedered dataset (potentially millions of points) are also somewhat expensive, actual update is happening just before next render
 
 ## Implementation Notes
 
@@ -267,14 +315,16 @@ logs/log_cl_*.log        # Client & server logs for debugging
 - RGB encoding: `index = R + G*256 + B*65536` (24-bit = 16M points)
 - Temporarily disables AA/MSAA/post-processing for accurate pixel lookup
 
-**Normal vectors:**
-- Normals provided in frame data (NOT auto-estimated)
-- Frame format: `(xyz, colors, normals)` tuples - backward compatible with `(xyz, colors)`
+**Vector filed:**
+- Vectors per point can be provided in frame data
+- Frame format: `(xyz, colors, normals)` or `(xyz, colors)` tuples
 - LineSet geometry rebuilt on frame change when enabled
 
-**Multi-head data generation:**
-- Generates separate `temp/frames_h{i}.pkl` per head
-- Each head has rotated point distribution for visual distinction
+**Dataset structure:**
+- Pre-generated datasets stored in `datasets/{dsname}/`
+- Frame files: `frames_{id}/h{head}_{norm}.pkl` per head/norm combination
+- `frames_info.pkl` indexes available n_rot/n_steps configurations
+- Custom data frames generated on-demand to `temp/`
 
 **ZMQ port auto-increment:**
 - If default port (5555) is in use, automatically tries next port
@@ -282,7 +332,7 @@ logs/log_cl_*.log        # Client & server logs for debugging
 - `port_bound` signal notifies MainWindow of actual port for client spawning
 
 **Auto FPS animation mode:**
-- Checkbox next to Auto Play; disables FPS slider when enabled
+- Checkbox next to Auto Play; when checked it disables FPS slider 
 - Buffers incoming images, updates all viewports simultaneously when last arrives
 - Triggers next frame immediately on completion (maximum throughput)
 - Graceful flush of buffered images when toggling off
@@ -294,3 +344,4 @@ logs/log_cl_*.log        # Client & server logs for debugging
 - **v3.6**: ZMQ client-server architecture, 2x2 viewport grid, camera controls, normal vectors
 - **v3.6.1**: Dynamic heads, auto WSL IP, rendering options, point query, settings sync
 - **v3.7**: Nd visualization via datatour, color/norm modes, data I/O, UI tabs
+- **v3.7.1**: Improved UX, better dataset structure, sample datasets generation

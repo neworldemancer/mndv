@@ -10,11 +10,10 @@ Usage:
 import argparse
 import json
 import logging
-import os
 import pickle
 import sys
-from datetime import datetime
 from pathlib import Path
+import traceback
 
 import numpy as np
 import zmq
@@ -53,7 +52,7 @@ log = None  # Global logger, initialized in main()
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGroupBox, QSizePolicy
 )
-from PyQt6.QtGui import QImage, QPixmap
+from PyQt6.QtGui import QImage, QPixmap, QIcon
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 
 
@@ -122,15 +121,21 @@ class ZMQDisplayClient(QThread):
 
                     self.message_received.emit(msg)
 
-
             except zmq.ZMQError as e:
-                log.warning(f"ZMQ error, stopping: {e}")
+                tb = traceback.format_exc()
+                log.warning(f'ZMQ error, stopping: {e} \n"""\n{tb}\n"""')
                 break
             except json.JSONDecodeError as e:
-                log.warning(f"JSON decode error: {e}")
+                tb = traceback.format_exc()
+                log.warning(f'JSON decode error: {e}\n"""\n{tb}\n"""')
             except Exception as e:
-                log.error(f"Unexpected error: {e}")
+                tb = traceback.format_exc()
+                log.error(f'Unexpected error: {e}\n"""\n{tb}\n"""')
 
+        if self.socket:
+            self.socket.close()
+        if self.context:
+            self.context.term()
         log.info("ZMQ thread stopped")
 
     def _send(self, msg_dict):
@@ -139,17 +144,15 @@ class ZMQDisplayClient(QThread):
 
         if self.socket:
             try:
-                self.socket.send_json(msg_dict, zmq.NOBLOCK)  # ToDO: mb render cli needs , zmq.NOBLOCK too
+                self.socket.send_json(msg_dict, zmq.NOBLOCK)
             except zmq.ZMQError:
                 pass
-
+            except zmq.Again:
+                log.error(f"ZMQ send failed (socket not ready): {msg_dict}")
+                pass
 
     def stop(self):
         self.running = False
-        if self.socket:
-            self.socket.close()
-        if self.context:
-            self.context.term()
 
 
 class ImageDisplayClient(QWidget):
@@ -159,6 +162,7 @@ class ImageDisplayClient(QWidget):
         super().__init__(parent)
         self.setWindowTitle(f"Sample Image Viewer [{client_name}]")
         self.setMinimumSize(300, 400)
+        self.setWindowIcon(QIcon(str(Path(__file__).parent / "ico" / "MNDV.ico")))
 
         # Data storage
         self.samples_data = None
@@ -252,18 +256,18 @@ class ImageDisplayClient(QWidget):
             # wait 0.3s
             QTimer.singleShot(300, self.close)  # Delay close to allow response to be sent
 
-        elif msg_type == 'load_samples':
+        elif msg_type == 'LOAD_SAMPLES':
             samples_file = msg.get('samples_file')
             data_dir = msg.get('data_dir')
             labels = msg.get('labels')
             log.info(f"Load samples: file={samples_file}, dir={data_dir}, labels={list(labels.keys()) if labels else None}")
             self.load_samples(samples_file, data_dir, labels)
 
-        elif msg_type == 'clear_samples':
+        elif msg_type == 'CLEAR_SAMPLES':
             log.info("Clear samples requested")
             self.clear_samples()
 
-        elif msg_type == 'point_query':
+        elif msg_type == 'POINT_QUERY':
             point_id = msg.get('point_id', -1)
             head = msg.get('head', 0)
             log.info(f"Point query: id={point_id}, head={head}")

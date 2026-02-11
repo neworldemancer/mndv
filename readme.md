@@ -2,7 +2,7 @@
 
 Point cloud visualizer for native-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
 
-**Current Version:** v3.7 Release (Feb 2026)
+**Current Version:** v3.7.1 Patch Release (Feb 2026)
 
 ## Versions
 
@@ -13,6 +13,8 @@ Point cloud visualizer for native-dimensional scatter plot data using PyQt6 GUI 
 | v3.6    | **Release** | Multi-viewport via ZMQ + WSL remote rendering                              |
 | v3.6.1  | **Release** | NDV Display - dynamic heads, auto WSL IP, rendering options                |
 | v3.7    | **Release** | N-dimensional visualization via datatour projections, data I/O             |
+| v3.7.1  | Patch release | Improved UX, better dataset structure, sample datasets generation   |
+
 
 ## Data Format (v3.7)
 
@@ -99,12 +101,19 @@ Applied to Nd data before datatour projection. Points get offset+scale, vectors 
 
 ### Frame Files
 
-Pre-generated for instant norm mode switching:
-- **Pattern:** `{data_name}_{token:05d}_frames_h{head_idx}_{norm_mode}.pkl`
-- **Example:** `mydata_00042_frames_h0_sphere.pkl`
-- **Location:** `temp/` directory
+Pre-generated for instant norm mode switching. Stored in dataset directories:
 
-Each frame file contains: `[(xyz, colors_dict, normals), ...]` - list of frames for that head/norm combination
+```
+datasets/{dsname}/
+  ├── frames_info.pkl           # Index: frames_id -> {n_rot, n_steps, n_heads}
+  └── frames_00001/             # Frame files for specific n_rot/n_steps
+      ├── h000_center.pkl       # Head 0, center normalization
+      └── h000_cube.pkl         # Head 0, cube normalization
+```
+
+Each frame file contains: `[(xyz, colors_dict, normals), ...]` - list of frames for that head/norm combination.
+
+When loading custom data via "Load" button, frames are generated on-demand and stored in `temp/`.
 
 ## v3.4 - Single Window Reference version
 
@@ -158,11 +167,16 @@ Windows (Qt Host)                    WSL (Render Clients)
 
 ### Data Flow
 
-1. Host generates frames, writes to `temp/frames_h{i}.pkl` (per head)
-2. Host sends `LOAD_FRAMES_FILE` command (relative path)
+**Pre-generated datasets** (from `datasets/` directory):
+1. Host loads nd.pkl and displays dataset dialog for frame selection
+2. Host sends `LOAD_FRAMES_FILE` pointing to pre-generated frames
 3. Clients load pickle file, store frames locally
 4. Host sends camera/render commands per viewport
 5. Clients render and return image bytes via ZMQ
+
+**Custom data** (via "Load" button):
+1. Host loads nd.pkl from a directory and generates frames on-demand to same dir
+2. Same flow as above from step 2
 
 ### Running
 
@@ -225,7 +239,7 @@ uv sync
 
 Tested: Python 3.12, NumPy 2.4, Open3D 0.19, PyQt6 6.x, pyzmq 26.x
 
-## Ussage
+## Usage
 ```bash
 mamba activate mursvis_3.12
 m.bat
@@ -239,20 +253,30 @@ Use port to run multiple instances on the same machine
 ## Files
 
 ```
-# v3.7 Release
-mndv.py                  # Qt host + ZMQ server (release) + data management
+# v3.7 Release - Main Application
+mndv.py                  # Qt host + ZMQ server + data management
 mndv_data.py             # Data management module (pure functions)
-mndv_cli.py              # WSL render client (release)
+mndv_cli.py              # WSL render client (head_renderer)
 mndv_cli_starter.sh      # WSL client launcher script
-image_display_client.py  # sample inspector for images to check data samples upon mid click
-m.bat                    # Windows batch script to start mndv visualizer (host + clients)
+image_display_client.py  # Sample inspector for images (display client)
+m.bat                    # Windows batch script to start MNDV visualizer
 
-# Runtime
-temp/                    # transient data
+# Dataset Generation
+generate_datasets.py     # Unified dataset generator (PCA, UMAP, FCN, CNN)
+generate_datasets_torch.py  # PyTorch training (called via run_torch.bat)
+datasets_config.yml      # Dataset generation configuration
+run_torch.bat            # Activates torch env and runs training
+
+# Runtime Directories
+datasets/                # Generated datasets with nd.pkl, samples.pkl, frames/
+models/                  # Neural network weights for FCN/CNN models
 logs/                    # Host and client logs
-models/                  # Neural network weights (for sample dataset generation)
-datasets/                # Saved datasets, including samples and generated projection frames
-CLAUDE.md                # Detailed project documentation
+temp/                    # Transient data (custom data frame generation)
+
+# Documentation
+CLAUDE.md                # Detailed project documentation (for AI collaborators)
+Mykhailo.md              # Collaborator profile
+datasets_examples.md     # Dataset generator examples and config
 ```
 
 See `CLAUDE.md` for detailed architecture documentation and implementation notes.

@@ -35,10 +35,10 @@ In a nutshell, NDV allows to see N-dimensional point clouds through animated (2+
 - **Quality-focused** - Push back on my mistakes and I'll push back on yours - for common good
 - **Celebrates wins** - Good work deserves recognition
 
-## Current Intent (v3.7 Release - Jan 2026)
+## Current Intent (v3.7 Release - Feb 2026)
 
-Building NDV Display: a multi-representation (several "heads") N-dimensional point cloud visualizer using PyQt6 + Open3D + datatour projections. 
-Goal is to explore high-dimensional data through animated 3D projections simultaneosly in multiple representation heads.
+Building NDV Display: a multi-representation (several "heads") N-dimensional point cloud visualizer using PyQt6 + Open3D + datatour projections.
+Goal is to explore high-dimensional data through animated 3D projections simultaneously in multiple representation heads.
 
 ## Philosophy on Collaboration
 
@@ -58,15 +58,11 @@ If yes, the rest is implementation details.
 - **Enjoy the work** - This should be satisfying for both of us
 
 
-## current goals
-- NDV Display v3.7 release - see todo_3.7_release.md for details:
-  + test
-  + review docs
-  + clarify readme installation instructions
-  + datasets saved to a folder:
-  - review code - compile todos for 3.7.1 patch
-  - test on mac
-  - package for distribution?
+## Current Goals
+
+NDV Display v3.7.2 patch - see `todo_3.7.2_release.md` for details:
+- Test on Mac and workstation
+- Package for distribution (pip) via CI in GitHub Actions
 ---
 
 
