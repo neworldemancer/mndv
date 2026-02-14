@@ -2,7 +2,7 @@
 
 Point cloud visualizer for native-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
 
-**Current Version:** v3.7.1 Patch Release (Feb 2026)
+**Current Version:** v3.7.2 Patch Release (Feb 2026)
 
 ## Versions
 
@@ -14,6 +14,7 @@ Point cloud visualizer for native-dimensional scatter plot data using PyQt6 GUI 
 | v3.6.1  | **Release** | NDV Display - dynamic heads, auto WSL IP, rendering options                |
 | v3.7    | **Release** | N-dimensional visualization via datatour projections, data I/O             |
 | v3.7.1  | Patch release | Improved UX, better dataset structure, sample datasets generation   |
+| v3.7.2  | Patch release | Code modularization, common zoom, bug fixes                        |
 
 
 ## Data Format (v3.7)
@@ -253,13 +254,19 @@ Use port to run multiple instances on the same machine
 ## Files
 
 ```
-# v3.7 Release - Main Application
+# v3.7.2 - Main Application
 mndv.py                  # Qt host + ZMQ server + data management
 mndv_data.py             # Data management module (pure functions)
+mndv_constants.py        # Centralized constants and slider configs
+mndv_utils.py            # ThrottledSender, AutoFPSController utilities
+mndv_widgets.py          # Reusable SliderWidget, GenericSliderHandler
 mndv_cli.py              # WSL render client (head_renderer)
+mndv_cli_utils.py        # Client-side utilities (Frame, FrameManager, CommandDispatcher)
 mndv_cli_starter.sh      # WSL client launcher script
 image_display_client.py  # Sample inspector for images (display client)
+mndv_config.yml          # Host configuration (timing, defaults)
 m.bat                    # Windows batch script to start MNDV visualizer
+m.sh                     # Git Bash launch script
 
 # Dataset Generation
 generate_datasets.py     # Unified dataset generator (PCA, UMAP, FCN, CNN)

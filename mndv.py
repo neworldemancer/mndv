@@ -839,9 +839,8 @@ class MainWindow(QMainWindow):
         self.zmq_thread.start()
         log.info(" Ready - click Generate to spawn clients")
 
-        # Spawn display client processes (connect to same ZMQ server)
+        # Display clients spawned in _on_port_bound after ZMQ confirms port
         self.display_processes = []
-        self._spawn_display_clients()
 
     def _spawn_display_clients(self):
         """Spawn display client processes based on config."""
@@ -1013,10 +1012,11 @@ class MainWindow(QMainWindow):
         self.zmq_thread.send_command(client_id, cmd)
 
     def _on_port_bound(self, port: int):
-        """Update port when ZMQ binds to a different port."""
+        """Update port when ZMQ binds and spawn display clients."""
         if port != self.port:
             log.info(f" Port {self.port} in use, bound to {port}")
             self.port = port
+        self._spawn_display_clients()
 
     def _on_client_registered(self, client_id, width, height):
         """Handle client registration."""

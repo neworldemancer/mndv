@@ -6,6 +6,7 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.2  | 2026-02-14 | Code modularization, common zoom, bug fixes |
 | v3.7.1  | 2026-02-11 | Structured datasets, display clients, improved UX |
 | v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
 | v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
@@ -13,7 +14,27 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 ---
 
-## (v3.7.1)
+## (v3.7.2)
+
+### Added
+- Optional common zoom: sync zoom level across all viewports
+
+### Changed
+- Extracted shared modules from monolithic files:
+  - `mndv_constants.py` — centralized constants and slider configs (replaced scattered magic numbers)
+  - `mndv_utils.py` — `ThrottledSender` and `AutoFPSController` utilities
+  - `mndv_widgets.py` — reusable `SliderWidget` and `GenericSliderHandler` (simplified repetitive UI)
+  - `mndv_cli_utils.py` — `Frame`, `FrameManager`, `DirtyFlagsManager`, `CommandDispatcher` (client-side)
+- Unified delayed call patterns (throttled render, auto-FPS) into shared utilities
+- Improved logging with UTF-8 encoding
+
+### Fixed
+- Display clients spawned before ZMQ server port confirmed — caused connection failures when default port was in use and auto-incremented
+- Display client quit bug
+
+---
+
+## (v3.7.1) - 2026-02-11
 
 ### Added
 - Structured dataset storage with nd.pkl, samples.pkl, frames_info.pkl

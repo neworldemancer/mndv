@@ -39,7 +39,7 @@ Point cloud visualizer for n-dimensional scatter plot/vector field data using Py
 without explicit dimensionality reduction - by observing data in native dimension - through a set of 
 (2+rest)-D projections of original data.
 
-**Current Version:** v3.7 Release (Feb 2026)
+**Current Version:** v3.7.2 (Feb 2026)
 
 ## Data Format
 
@@ -109,7 +109,11 @@ Data is provided as a list of XYZSC arrays for animation/time-series visualizati
 - Files:
   - `mndv.py` - Windows Qt host with datatour integration
   - `mndv_data.py` - Data generation and I/O module
+  - `mndv_constants.py` - Centralized constants and slider configs
+  - `mndv_utils.py` - ThrottledSender, AutoFPSController utilities
+  - `mndv_widgets.py` - Reusable SliderWidget, GenericSliderHandler
   - `mndv_cli.py` - WSL render client (head_renderer)
+  - `mndv_cli_utils.py` - Client-side Frame, FrameManager, DirtyFlagsManager, CommandDispatcher
   - `image_display_client.py` - Display client for sample inspection
   - `mndv_cli_starter.sh` - Helper script to launch WSL clients
   - `m.bat` / `m.sh` - Quick launch scripts with env activation
@@ -256,10 +260,14 @@ Usage:
 ## File Structure
 
 ```
-# v3.7 Release - Main Application
+# v3.7.2 - Main Application
 mndv.py                     # Qt host + ZMQ server + data management
 mndv_data.py                # Data management module (pure functions)
+mndv_constants.py           # Centralized constants and slider configs (SliderConfig)
+mndv_utils.py               # ThrottledSender, AutoFPSController utilities
+mndv_widgets.py             # Reusable UI: SliderWidget, GenericSliderHandler, create_slider_group()
 mndv_cli.py                 # WSL render client (head_renderer)
+mndv_cli_utils.py           # Client utilities: Frame, FrameManager, DirtyFlagsManager, CommandDispatcher
 image_display_client.py     # Display client for sample inspection
 mndv_cli_starter.sh         # Helper script to launch WSL clients
 mndv_config.yml             # Host configuration (timing, defaults)
@@ -331,6 +339,7 @@ temp/                    # Transient data (custom data frames)
 - If default port (5555) is in use, automatically tries next port
 - Up to 1000 attempts before failing
 - `port_bound` signal notifies MainWindow of actual port for client spawning
+- Display clients are spawned in `_on_port_bound` callback (not in `__init__`) to ensure they connect to the confirmed port
 
 **Auto FPS animation mode:**
 - Checkbox next to Auto Play; when checked it disables FPS slider 
@@ -346,3 +355,4 @@ temp/                    # Transient data (custom data frames)
 - **v3.6.1**: Dynamic heads, auto WSL IP, rendering options, point query, settings sync
 - **v3.7**: Nd visualization via datatour, color/norm modes, data I/O, UI tabs
 - **v3.7.1**: Improved UX, better dataset structure, sample datasets generation
+- **v3.7.2**: Code modularization (constants, utils, widgets, cli_utils), common zoom, display client port fix
