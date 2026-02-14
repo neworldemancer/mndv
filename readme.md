@@ -158,13 +158,28 @@ Remote rendering architecture: Qt host on Windows, Open3D clients in WSL.
 ```
 Windows (Qt Host)                    WSL (Render Clients)
 +------------------+                 +------------------+
-| PyQt6 MainWindow |                 | Client 0         |
-|   NxM Viewports  |    ZMQ ROUTER   |   Open3D         |
-|   Control Panel  |<--------------->|   Offscreen      |
-+------------------+    /DEALER      +------------------+
-                                     | Client 1, 2, 3...|
+| PyQt6 MainWindow |                 | head_renderer-0  |
+|   +----------+   |    ZMQ ROUTER   |   Open3D         |
+|   | Viewport0|<--+-----------------+-->OffscreenRender|
+|   +----------+   |    /DEALER      +------------------+
+|   | Viewport1|<--+----+            +------------------+
+|   +----------+   |    |            | head_renderer-1  |
+|   | Viewport2|<--+----+            |   Open3D         |
+|   +----------+   |    |            +------------------+
+|   | Viewport3|<--+----+            +------------------+
+|   +----------+   |    |            | head_renderer-N  |
+|   |ControlPnl|   |    |            +------------------+
++------------------+    |
+                        |            Windows (Display Clients)
+                        |            +------------------+
+                        +----------->| display-image    |
+                                     |   Sample viewer  |
                                      +------------------+
 ```
+
+**Client Types:**
+- `head_renderer-{id}` — WSL render clients for 3D visualization
+- `display-{type}` — Display clients for auxiliary features (e.g., sample inspection)
 
 ### Data Flow
 
@@ -188,6 +203,8 @@ python mndv.py
 
 ### ZMQ Commands
 
+**Commands (Host → Render Clients `head_renderer-*`):**
+
 | Command | Description |
 |---------|-------------|
 | `LOAD_FRAMES_FILE` | Load frames from pickle (relative path) |
@@ -206,6 +223,15 @@ python mndv.py
 | `RESIZE` | Resize render buffer |
 | `RENDER` | Request rendered image |
 | `PING` | Health check |
+| `QUIT` | Shutdown client |
+
+**Commands (Host → Display Clients `display-*`):**
+
+| Command | Description |
+|---------|-------------|
+| `LOAD_SAMPLES` | Load samples file for inspection |
+| `CLEAR_SAMPLES` | Clear loaded samples |
+| `POINT_QUERY` | Show sample at given point index |
 | `QUIT` | Shutdown client |
 
 ### Known Issues

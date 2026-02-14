@@ -180,6 +180,7 @@ Windows (Qt Host)                    WSL (Render Clients)
 - `QUERY_POINT` - Query point index at (x, y) via ID map render (middle-click)
 - `RESIZE` - Resize render buffer
 - `RENDER` - Request rendered image
+- `PING` - Health check
 - `QUIT` - Shutdown client
 
 **Commands (Host -> Display Clients `display-*`):**
