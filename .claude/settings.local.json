@@ -22,7 +22,25 @@
       "Bash(findstr:*)",
       "Bash(git show:*)",
       "Bash(git log:*)",
-      "Bash(dir:*)"
+      "Bash(dir:*)",
+      "mcp__plugin_serena_serena__initial_instructions",
+      "mcp__plugin_serena_serena__list_memories",
+      "mcp__plugin_serena_serena__think_about_collected_information",
+      "mcp__plugin_serena_serena__create_text_file",
+      "Bash(D:/development/miniforge3/envs/mursvis_3.12/python.exe:*)",
+      "Bash(d:developmentanaconda3envsmursvis_3.12python.exe -m py_compile:*)",
+      "Bash(cmd.exe /c \"d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -m py_compile D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_constants.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_widgets.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_utils.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_cli_utils.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_cli.py && echo Syntax check passed!\")",
+      "Bash(cmd.exe /c \"d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -m py_compile D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_constants.py && echo mndv_constants.py OK\")",
+      "Bash(cmd.exe /c \"d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c \"\"import mndv_constants; print\\(''mndv_constants OK''\\)\"\"\")",
+      "Bash(cmd.exe /c \"cd /d D:\\\\development\\\\Transformer_MSU_scripts && d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c \"\"import mndv_constants; print\\(''mndv_constants OK''\\); import mndv_widgets; print\\(''mndv_widgets OK''\\); import mndv_utils; print\\(''mndv_utils OK''\\); import mndv_cli_utils; print\\(''mndv_cli_utils OK''\\)\"\"\")",
+      "Bash(powershell.exe -Command \"cd D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_constants; print\\(\"\"mndv_constants OK\"\"\\)''\")",
+      "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_constants''\")",
+      "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_widgets''\")",
+      "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_utils''\")",
+      "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_cli_utils''\")",
+      "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv; print\\(\"\"mndv OK\"\"\\)''\")",
+      "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv''\")",
+      "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_cli''\")"
     ]
   },
   "outputStyle": "default"

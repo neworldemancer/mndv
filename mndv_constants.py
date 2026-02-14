@@ -1,0 +1,230 @@
+"""
+NDV Display Constants - Centralized configuration values.
+
+This module contains all magic numbers, slider configurations, and default values
+used across the NDV Display application.
+"""
+
+from dataclasses import dataclass
+from typing import Optional
+import numpy as np
+
+
+# =============================================================================
+# ZMQ NETWORKING
+# =============================================================================
+
+DEFAULT_PORT = 5555
+ZMQ_PORT_RETRY_COUNT = 1000
+ZMQ_POLL_TIMEOUT_MS = 100
+
+
+# =============================================================================
+# CLIENT DEFAULTS
+# =============================================================================
+
+DEFAULT_CLIENT_WIDTH = 640
+DEFAULT_CLIENT_HEIGHT = 480
+DEFAULT_CLIENT_HOST = "localhost"
+
+
+# =============================================================================
+# RENDERING DEFAULTS
+# =============================================================================
+
+DEFAULT_BACKGROUND = np.array([0.1, 0.1, 0.1])
+DEFAULT_CAMERA_DISTANCE = 6.0
+DEFAULT_CAMERA_AZIMUTH = 0.0
+DEFAULT_CAMERA_ELEVATION = 0.0
+
+
+# =============================================================================
+# SLIDER CONFIGURATION
+# =============================================================================
+
+@dataclass(frozen=True)
+class SliderConfig:
+    """Configuration for a slider widget with associated command.
+    
+    Attributes:
+        name: Unique identifier for the slider (used as attribute name)
+        label: Display label shown above the slider
+        slider_min: Minimum slider value (integer)
+        slider_max: Maximum slider value (integer)
+        slider_default: Default slider value (integer)
+        display_divisor: Divisor for display value (slider_value / display_divisor = displayed)
+        send_divisor: Divisor for command value (slider_value / send_divisor = sent_value)
+        display_format: Format string for label (e.g., "{value:.2f}x")
+        command: ZMQ command name (e.g., 'SET_POINT_SIZE')
+        command_param: Parameter name in command dict (e.g., 'size')
+        display_suffix: Optional suffix for display (e.g., 'x', '%')
+    """
+    name: str
+    label: str
+    slider_min: int
+    slider_max: int
+    slider_default: int
+    display_divisor: float
+    send_divisor: float
+    display_format: str
+    command: str
+    command_param: str
+    display_suffix: str = ""
+
+
+# Point Cloud Sliders
+POINT_SIZE_SLIDER = SliderConfig(
+    name='point_size',
+    label='Point Size:',
+    slider_min=1,
+    slider_max=300,
+    slider_default=20,
+    display_divisor=20.0,  # For display: value/20 = multiplier
+    send_divisor=15.0,     # For rendering: value/15 = actual size
+    display_format="{value:.2f}x",
+    command='SET_POINT_SIZE',
+    command_param='size',
+)
+
+# Field Visualization Sliders
+FIELD_SCALE_SLIDER = SliderConfig(
+    name='field_scale',
+    label='Field Scale:',
+    slider_min=1,
+    slider_max=200,
+    slider_default=10,
+    display_divisor=100.0,
+    send_divisor=100.0,
+    display_format="{value:.2f}x",
+    command='SET_FIELD_SCALE',
+    command_param='size',
+)
+
+FIELD_COLOR_SLIDER = SliderConfig(
+    name='field_color',
+    label='Field Color (gray):',
+    slider_min=0,
+    slider_max=100,
+    slider_default=80,
+    display_divisor=100.0,
+    send_divisor=100.0,
+    display_format="{value:.2f}",
+    command='SET_FIELD_COLOR',
+    command_param='gray',
+)
+
+FIELD_LINE_WIDTH_SLIDER = SliderConfig(
+    name='field_line_width',
+    label='Field Line Width:',
+    slider_min=5,
+    slider_max=500,
+    slider_default=50,
+    display_divisor=100.0,
+    send_divisor=100.0,
+    display_format="{value:.2f}",
+    command='SET_FIELD_LINE_WIDTH',
+    command_param='width',
+)
+
+# Background RGB Sliders (all same config except name)
+BACKGROUND_RED_SLIDER = SliderConfig(
+    name='red',
+    label='Red:',
+    slider_min=0,
+    slider_max=100,
+    slider_default=10,  # 0.1
+    display_divisor=100.0,
+    send_divisor=100.0,
+    display_format="{value:.2f}",
+    command='SET_BACKGROUND',
+    command_param='r',
+)
+
+BACKGROUND_GREEN_SLIDER = SliderConfig(
+    name='green',
+    label='Green:',
+    slider_min=0,
+    slider_max=100,
+    slider_default=10,  # 0.1
+    display_divisor=100.0,
+    send_divisor=100.0,
+    display_format="{value:.2f}",
+    command='SET_BACKGROUND',
+    command_param='g',
+)
+
+BACKGROUND_BLUE_SLIDER = SliderConfig(
+    name='blue',
+    label='Blue:',
+    slider_min=0,
+    slider_max=100,
+    slider_default=10,  # 0.1 (slightly higher for default 0.15)
+    display_divisor=100.0,
+    send_divisor=100.0,
+    display_format="{value:.2f}",
+    command='SET_BACKGROUND',
+    command_param='b',
+)
+
+# Animation Slider
+FPS_SLIDER = SliderConfig(
+    name='fps',
+    label='Speed (FPS):',
+    slider_min=1,
+    slider_max=30,
+    slider_default=5,
+    display_divisor=1.0,
+    send_divisor=1.0,
+    display_format="{value:.0f} FPS",
+    command='',  # FPS doesn't send a command directly
+    command_param='',
+)
+
+
+# =============================================================================
+# GROUPED SLIDER CONFIGS (for building UI sections)
+# =============================================================================
+
+POINT_CLOUD_SLIDERS = [POINT_SIZE_SLIDER]
+
+FIELD_SLIDERS = [
+    FIELD_SCALE_SLIDER,
+    FIELD_COLOR_SLIDER,
+    FIELD_LINE_WIDTH_SLIDER,
+]
+
+BACKGROUND_SLIDERS = [
+    BACKGROUND_RED_SLIDER,
+    BACKGROUND_GREEN_SLIDER,
+    BACKGROUND_BLUE_SLIDER,
+]
+
+
+# =============================================================================
+# TIMING CONSTANTS
+# =============================================================================
+
+FRAME_INDEX_THROTTLE_MS = 50
+RESIZE_DEBOUNCE_MS = 200
+LOG_INTERVAL_S = 2
+RENDER_TIMES_CACHE_SIZE = 10
+
+
+# =============================================================================
+# DATA GENERATION DEFAULTS
+# =============================================================================
+
+DEFAULT_N_POINTS = 500
+DEFAULT_N_DIMS = 10
+DEFAULT_N_ROTATIONS = 10
+DEFAULT_N_STEPS = 180
+DEFAULT_N_HEADS = 4
+
+
+# =============================================================================
+# MSAA OPTIONS
+# =============================================================================
+
+MSAA_OPTIONS = ["1 (Off)", "2", "4", "8"]
+MSAA_VALUES = [1, 2, 4, 8]
+MSAA_DEFAULT_INDEX = 3  # x8

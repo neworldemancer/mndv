@@ -21,6 +21,9 @@ import zmq
 import random
 import pickle
 from pathlib import Path
+from typing import Dict, Any, Optional, Callable
+
+from mndv_cli_utils import FrameManager, DirtyFlagsManager, Frame, CommandDispatcher
 
 # Config
 DEFAULT_HOST = "172.19.208.1"
@@ -48,11 +51,8 @@ class Open3DRenderClient:
         self.material = None
         self.cloud = None
 
-        # Frame storage - all frames loaded at once,
-        # index selects which to display
-        self.frames = []  # List of (xyz, colors) tuples
-        self.current_frame_idx = 0
-        self._frame_dirty = False  # True when frame changed, update deferred to render
+        # Frame management
+        self.frame_manager = FrameManager(logger=self.log)
 
         # Camera state
         self.camera_distance = 6.0
@@ -72,7 +72,6 @@ class Open3DRenderClient:
         self.field_color = 0.8  # Grayscale 0.0-1.0
         self.field_line_width = 0.5  # Width of field lines
         self.field_line_set = None  # LineSet geometry for field
-        self._field_dirty = False  # True when field need rebuild
 
         # Rendering settings (View options)
         self.msaa_samples = 1
@@ -83,7 +82,13 @@ class Open3DRenderClient:
         self.post_processing = True
         self.shadowing = False
         self.shadow_type = 'PCF'
-        self._rendering_dirty = False
+        
+        # Dirty flags manager - tracks what needs updating before render
+        self._dirty = DirtyFlagsManager()
+        self._dirty.register('frame')      # Frame data changed
+        self._dirty.register('field', depends_on=['frame'])  # Field needs rebuild (depends on frame)
+        self._dirty.register('camera', depends_on=['frame'])  # Camera needs update (depends on frame for centering)
+        self._dirty.register('rendering')  # Rendering settings changed
 
         # ZMQ
         self.context = None
@@ -102,14 +107,17 @@ class Open3DRenderClient:
         self._last_render_time = 0  # time.perf_counter() of last render
         self._render_total = 0
 
-        # Camera is deferred - stored but not applied until render
-        self._camera_dirty = False
+        # Note: Camera dirty flag is now managed by self._dirty
 
         # Queue monitoring
         self._recv_intervals_max = 20
         self._recv_intervals = []  # recent recv intervals in ms
         self._total_handled = 0  # total commands handled
 
+        # Command dispatcher for handling ZMQ commands
+        self._dispatcher = CommandDispatcher(logger=self.log)
+        self._register_command_handlers()
+        
         self._initialize_renderer()
 
     def _initialize_renderer(self):
@@ -194,7 +202,7 @@ class Open3DRenderClient:
                 -ortho_scale, ortho_scale,
                 0.1, 1000.0)
 
-        self._camera_dirty = False
+        self._dirty.clear('camera')
 
     def resize(self, width, height):
         """Resize renderer by creating new one (old is stashed, not deleted)."""
@@ -210,10 +218,8 @@ class Open3DRenderClient:
         self.width = width
         self.height = height
 
-        # Save current state
+        # Save current state (frame_manager persists through resize)
         old_cloud = self.cloud
-        old_frames = self.frames
-        old_frame_idx = self.current_frame_idx
         old_camera = (self.camera_distance, self.camera_azimuth,
                       self.camera_elevation, self.camera_center.copy())
 
@@ -230,16 +236,16 @@ class Open3DRenderClient:
             if old_cloud is not None:
                 self.cloud = old_cloud
                 self.scene.add_geometry("cloud", self.cloud, self.material)
-
-            # Restore frames
-            self.frames = old_frames
-            self.current_frame_idx = old_frame_idx
+            
+            # Note: frame_manager persists through resize, no need to restore
 
             # Mark camera dirty so next render updates projection with new aspect ratio
-            self._camera_dirty = True
+            self._dirty.set_dirty('camera')
             # Mark field dirty so they get rebuilt if enabled
             if self.show_field:
-                self._field_dirty = True
+                self._dirty.set_dirty('field')
+            # Mark rendering dirty so settings are reapplied to new renderer
+            self._dirty.set_dirty('rendering')
             return True
 
         except Exception as e:
@@ -313,7 +319,7 @@ class Open3DRenderClient:
         if center is not None:
             self.camera_center = np.array(center, dtype=np.float64)
 
-        self._camera_dirty = True
+        self._dirty.set_dirty('camera')
         if apply_now:
             self._update_camera()
 
@@ -339,7 +345,7 @@ class Open3DRenderClient:
     def set_projection(self, perspective=True):
         """Set camera projection mode (perspective or orthographic)."""
         self.is_perspective = perspective
-        self._camera_dirty = True  # Will update on next render
+        self._dirty.set_dirty('camera')  # Will update on next render
         return True
 
     def _update_field_line_set(self):
@@ -357,12 +363,12 @@ class Open3DRenderClient:
             self.field_line_set = None
 
         if not self.show_field or self.cloud is None:
-            self._field_dirty = False
+            self._dirty.clear('field')
             return
 
         if not self.cloud.has_normals():
             self.log.info("Field visualization requested but no field data available")
-            self._field_dirty = False
+            self._dirty.clear('field')
             return
 
         try:
@@ -370,7 +376,7 @@ class Open3DRenderClient:
             fields = np.asarray(self.cloud.normals)
 
             if len(points) == 0 or len(fields) == 0:
-                self._field_dirty = False
+                self._dirty.clear('field')
                 return
 
             # Create line endpoints: from point to point + field * size
@@ -393,11 +399,11 @@ class Open3DRenderClient:
             # Add to scene
             self.scene.add_geometry("normals", self.field_line_set,
                                     self.field_material)
-            self._field_dirty = False
+            self._dirty.clear('field')
 
         except Exception as e:
             self.log.exception(f"Failed to create field LineSet: {e}")
-            self._field_dirty = False
+            self._dirty.clear('field')
 
     def _apply_rendering_settings(self):
         """Apply rendering settings to the View object."""
@@ -425,14 +431,14 @@ class Open3DRenderClient:
                 shadow_type = o3d.visualization.rendering.View.ShadowType.VSM
             view.set_shadowing(self.shadowing, shadow_type)
 
-            self._rendering_dirty = False
+            self._dirty.clear('rendering')
             self.log.info(f"Rendering settings applied:"
                           f" MSAA={self.msaa_samples},"
                           f" AA={self.antialiasing}")
 
         except Exception as e:
             self.log.exception(f"Failed to apply rendering settings: {e}")
-            self._rendering_dirty = False
+            self._dirty.clear('rendering')
 
     def _query_point_at(self, x, y):
         """
@@ -475,8 +481,8 @@ class Open3DRenderClient:
             if self.field_line_set is not None:
                 try:
                     self.scene.remove_geometry("normals")
-                except:
-                    pass
+                except RuntimeError:
+                    pass  # Geometry may not exist
             self.scene.add_geometry("id_cloud", id_cloud, id_material)
 
             # Disable post-processing for accurate ID lookup
@@ -502,22 +508,22 @@ class Open3DRenderClient:
             # ALWAYS restore original geometry and settings
             try:
                 self.scene.remove_geometry("id_cloud")
-            except:
-                pass
+            except RuntimeError:
+                pass  # Geometry may not exist
             try:
                 self.scene.add_geometry("cloud", self.cloud, self.material)
-            except:
-                pass
+            except RuntimeError:
+                pass  # May fail if cloud is None
             if self.field_line_set is not None and self.show_field:
                 try:
                     self.scene.add_geometry("normals", self.field_line_set, self.field_material)
-                except:
-                    pass
+                except RuntimeError:
+                    pass  # Geometry may already exist
 
             self.scene.set_background(self.background_color)
 
             # Restore rendering settings
-            self._rendering_dirty = True
+            self._dirty.set_dirty('rendering')
             self._apply_rendering_settings()
 
         # Process the captured image
@@ -587,25 +593,20 @@ class Open3DRenderClient:
         # Apply deferred updates
         t0 = time.perf_counter()
 
-        if self._frame_dirty and self.frames:
-            frame = self.frames[self.current_frame_idx]
-            # Support both (xyz, colors) and (xyz, colors, field) formats
-            if len(frame) == 2:
-                xyz, colors = frame
-                field = None
-            else:
-                xyz, colors, field = frame
-            self.set_points(xyz, colors, field)
-            self._frame_dirty = False
-            self._field_dirty = True  # Need to rebuild field for new frame
+        if self._dirty.is_dirty('frame') and self.frame_manager:
+            frame = self.frame_manager.current_frame
+            if frame:
+                self.set_points(frame.xyz, frame.colors, frame.field)
+            self._dirty.clear('frame')
+            self._dirty.set_dirty('field')  # Need to rebuild field for new frame
 
-        if self._field_dirty:
+        if self._dirty.is_dirty('field'):
             self._update_field_line_set()
 
-        if self._rendering_dirty:
+        if self._dirty.is_dirty('rendering'):
             self._apply_rendering_settings()
 
-        if self._camera_dirty:
+        if self._dirty.is_dirty('camera'):
             self._update_camera()
 
         # Actual render
@@ -631,159 +632,185 @@ class Open3DRenderClient:
         msg_dict['client_id'] = self.client_id
         self.socket.send_json(msg_dict)
 
-    def _handle_command(self, request):
-        """Handle a command from host."""
-        cmd = request.get('cmd', '').upper()
-        response = {'ok': False, 'client_id': self.client_id}
-        self._total_handled += 1
+    def _register_command_handlers(self):
+        """Register all command handlers with the dispatcher."""
+        self._dispatcher.register('LOAD_FRAMES_FILE', self._cmd_load_frames_file)
+        self._dispatcher.register('SET_FRAME_INDEX', self._cmd_set_frame_index)
+        self._dispatcher.register('SET_CAMERA', self._cmd_set_camera)
+        self._dispatcher.register('SET_BACKGROUND', self._cmd_set_background)
+        self._dispatcher.register('SET_POINT_SIZE', self._cmd_set_point_size)
+        self._dispatcher.register('SET_PROJECTION', self._cmd_set_projection)
+        self._dispatcher.register('SET_SHOW_FIELD', self._cmd_set_show_field)
+        self._dispatcher.register('SET_FIELD_SCALE', self._cmd_set_field_scale)
+        self._dispatcher.register('SET_FIELD_COLOR', self._cmd_set_field_color)
+        self._dispatcher.register('SET_FIELD_LINE_WIDTH', self._cmd_set_field_line_width)
+        self._dispatcher.register('SET_COLOR_MODE', self._cmd_set_color_mode)
+        self._dispatcher.register('SET_RENDERING', self._cmd_set_rendering)
+        self._dispatcher.register('RESIZE', self._cmd_resize)
+        self._dispatcher.register('RENDER', self._cmd_render)
+        self._dispatcher.register('QUERY_POINT', self._cmd_query_point)
+        self._dispatcher.register('QUIT', self._cmd_quit)
+        self._dispatcher.register('PING', self._cmd_ping)
 
-        if cmd == 'LOAD_FRAMES_FILE':
-            # Load frames from pickle file (fast transfer via shared filesystem)
-            # Frame format: list of (xyz, colors) or (xyz, colors, field) tuples
-            relative_path = request.get('path', '')
-            relative_path = relative_path.replace('\\', '/')
-            file_path = Path(__file__).parent / relative_path
-            self.log.info(f"Loading frames from: {file_path}")
-            try:
-                with open(file_path, 'rb') as f:
-                    self.frames = pickle.load(f)
-                self.current_frame_idx = 0
-                if self.frames:
-                    frame = self.frames[0]
-                    # Support both (xyz, colors) and (xyz, colors, field) formats
-                    if len(frame) == 2:
-                        xyz, colors = frame
-                        field = None
-                    else:
-                        xyz, colors, field = frame
-                    self.set_points(xyz, colors, field)
-                self.log.info(f"Loaded {len(self.frames)} frames from file")
-                response['ok'] = True
-                response['frame_count'] = len(self.frames)
-            except Exception as e:
-                self.log.exception(f"Failed to load frames: {e}")
-                response['ok'] = False
-                response['error'] = str(e)
+    # =========================================================================
+    # Command Handlers
+    # =========================================================================
 
-        elif cmd == 'SET_FRAME_INDEX':
-            idx = request.get('index', 0)
-            if 0 <= idx < len(self.frames):
-                if idx != self.current_frame_idx:
-                    self.current_frame_idx = idx
-                    self._frame_dirty = True  # Geometry update deferred to render
-                    self._camera_dirty = True  # Will need to update camera if centered on data
-                response['ok'] = True
-            else:
-                response['ok'] = False
-                response['error'] = f'Frame index {idx} out of range (0-{len(self.frames)-1})'
+    def _cmd_load_frames_file(self, request: Dict) -> Dict:
+        """Load frames from pickle file (fast transfer via shared filesystem)."""
+        relative_path = request.get('path', '')
+        relative_path = relative_path.replace('\\', '/')
+        file_path = Path(__file__).parent / relative_path
+        try:
+            frame_count = self.frame_manager.load_from_file(file_path)
+            # Set initial points from first frame
+            frame = self.frame_manager.current_frame
+            if frame:
+                self.set_points(frame.xyz, frame.colors, frame.field)
+            return {'ok': True, 'frame_count': frame_count}
+        except Exception as e:
+            self.log.exception(f"Failed to load frames: {e}")
+            return {'ok': False, 'error': str(e)}
 
-        elif cmd == 'SET_CAMERA':
-            response['ok'] = self.set_camera(
-                distance=request.get('distance'),
-                azimuth=request.get('azimuth'),
-                elevation=request.get('elevation'),
-                center=request.get('center')
-            )
-
-        elif cmd == 'SET_BACKGROUND':
-            response['ok'] = self.set_background(
-                request.get('r', 0.1),
-                request.get('g', 0.1),
-                request.get('b', 0.1)
-            )
-
-        elif cmd == 'SET_POINT_SIZE':
-            response['ok'] = self.set_point_size(request.get('size', 5.0))
-
-        elif cmd == 'SET_PROJECTION':
-            response['ok'] = self.set_projection(request.get('perspective', True))
-
-        elif cmd == 'SET_SHOW_FIELD':
-            self.show_field = request.get('show', False)
-            self._field_dirty = True
-            response['ok'] = True
-
-        elif cmd == 'SET_FIELD_SCALE':
-            self.field_scale = float(request.get('size', 0.1))
-            if self.show_field:
-                self._field_dirty = True
-            response['ok'] = True
-
-        elif cmd == 'SET_FIELD_COLOR':
-            self.field_color = float(request.get('gray', 0.8))
-            if self.show_field:
-                self._field_dirty = True
-            response['ok'] = True
-
-        elif cmd == 'SET_FIELD_LINE_WIDTH':
-            self.field_line_width = float(request.get('width', 0.5))
-            self.field_material.line_width = self.field_line_width
-            if self.show_field:
-                self._field_dirty = True
-            response['ok'] = True
-
-        elif cmd == 'SET_COLOR_MODE':
-            self.color_mode = request.get('color_mode', 'point_id')
-            self.log.info(f"Color mode set to: {self.color_mode}")
-            self._frame_dirty = True
-            response['ok'] = True
-
-        elif cmd == 'SET_RENDERING':
-            self.msaa_samples = int(request.get('msaa', 1))
-            self.antialiasing = request.get('antialiasing', False)
-            self.aa_temporal = request.get('aa_temporal', False)
-            self.ambient_occlusion = request.get('ambient_occlusion', False)
-            self.ao_ssct = request.get('ao_ssct', False)
-            self.post_processing = request.get('post_processing', True)
-            self.shadowing = request.get('shadowing', False)
-            self.shadow_type = request.get('shadow_type', 'PCF')
-            self._rendering_dirty = True
-            response['ok'] = True
-
-        elif cmd == 'RESIZE':
-            new_width = request.get('width', self.width)
-            new_height = request.get('height', self.height)
-            response['ok'] = self.resize(new_width, new_height)
-            response['width'] = self.width
-            response['height'] = self.height
-
-        elif cmd == 'RENDER':
-            result = self.render()
-            if result is not None:
-                img, render_ms, is_cached = result
-                self._cached_render = (img.copy(), render_ms)
-                response['ok'] = True
-                response['shape'] = list(img.shape)
-                response['dtype'] = str(img.dtype)
-                response['render_ms'] = render_ms
-                response['is_cached'] = is_cached
-                response['image_bytes'] = img.tobytes().hex()
-            else:
-                self.log.error("RENDER failed - result is None")
-            return response
-
-        elif cmd == 'QUERY_POINT':
-            x = request.get('x', 0)
-            y = request.get('y', 0)
-            point_idx = self._query_point_at(x, y)
-            response['ok'] = True
-            response['point_index'] = point_idx
-            response['query_x'] = x
-            response['query_y'] = y
-            return response
-
-        elif cmd == 'QUIT':
-            response['ok'] = True
-            response['quit'] = True
-
-        elif cmd == 'PING':
-            response['ok'] = True
-            response['msg'] = 'pong'
-
+    def _cmd_set_frame_index(self, request: Dict) -> Dict:
+        """Select which frame to display."""
+        idx = request.get('index', 0)
+        if self.frame_manager.set_index(idx):
+            # Index changed - mark dirty for deferred update
+            self._dirty.set_dirty('frame')
+            self._dirty.set_dirty('camera')  # Will need to update camera if centered on data
+            return {'ok': True}
+        elif 0 <= idx < self.frame_manager.frame_count:
+            # Index same as current - no change needed
+            return {'ok': True}
         else:
-            response['error'] = f'Unknown command: {cmd}'
+            return {'ok': False, 'error': f'Frame index {idx} out of range (0-{self.frame_manager.frame_count-1})'}
 
-        return response
+    def _cmd_set_camera(self, request: Dict) -> Dict:
+        """Set camera distance/azimuth/elevation/center."""
+        ok = self.set_camera(
+            distance=request.get('distance'),
+            azimuth=request.get('azimuth'),
+            elevation=request.get('elevation'),
+            center=request.get('center')
+        )
+        return {'ok': ok}
+
+    def _cmd_set_background(self, request: Dict) -> Dict:
+        """Set background RGB color."""
+        ok = self.set_background(
+            request.get('r', 0.1),
+            request.get('g', 0.1),
+            request.get('b', 0.1)
+        )
+        return {'ok': ok}
+
+    def _cmd_set_point_size(self, request: Dict) -> Dict:
+        """Set point size."""
+        ok = self.set_point_size(request.get('size', 5.0))
+        return {'ok': ok}
+
+    def _cmd_set_projection(self, request: Dict) -> Dict:
+        """Toggle perspective/orthographic projection."""
+        ok = self.set_projection(request.get('perspective', True))
+        return {'ok': ok}
+
+    def _cmd_set_show_field(self, request: Dict) -> Dict:
+        """Toggle vector field display."""
+        self.show_field = request.get('show', False)
+        self._dirty.set_dirty('field')
+        return {'ok': True}
+
+    def _cmd_set_field_scale(self, request: Dict) -> Dict:
+        """Set field vector line length."""
+        self.field_scale = float(request.get('size', 0.1))
+        if self.show_field:
+            self._dirty.set_dirty('field')
+        return {'ok': True}
+
+    def _cmd_set_field_color(self, request: Dict) -> Dict:
+        """Set field vector line color (grayscale)."""
+        self.field_color = float(request.get('gray', 0.8))
+        if self.show_field:
+            self._dirty.set_dirty('field')
+        return {'ok': True}
+
+    def _cmd_set_field_line_width(self, request: Dict) -> Dict:
+        """Set field vector line width."""
+        self.field_line_width = float(request.get('width', 0.5))
+        self.field_material.line_width = self.field_line_width
+        if self.show_field:
+            self._dirty.set_dirty('field')
+        return {'ok': True}
+
+    def _cmd_set_color_mode(self, request: Dict) -> Dict:
+        """Switch color mode."""
+        self.color_mode = request.get('color_mode', 'point_id')
+        self.log.info(f"Color mode set to: {self.color_mode}")
+        self._dirty.set_dirty('frame')
+        return {'ok': True}
+
+    def _cmd_set_rendering(self, request: Dict) -> Dict:
+        """Configure rendering options (MSAA, AA, AO, shadows, post-processing)."""
+        self.msaa_samples = int(request.get('msaa', 1))
+        self.antialiasing = request.get('antialiasing', False)
+        self.aa_temporal = request.get('aa_temporal', False)
+        self.ambient_occlusion = request.get('ambient_occlusion', False)
+        self.ao_ssct = request.get('ao_ssct', False)
+        self.post_processing = request.get('post_processing', True)
+        self.shadowing = request.get('shadowing', False)
+        self.shadow_type = request.get('shadow_type', 'PCF')
+        self._dirty.set_dirty('rendering')
+        return {'ok': True}
+
+    def _cmd_resize(self, request: Dict) -> Dict:
+        """Resize render buffer."""
+        new_width = request.get('width', self.width)
+        new_height = request.get('height', self.height)
+        ok = self.resize(new_width, new_height)
+        return {'ok': ok, 'width': self.width, 'height': self.height}
+
+    def _cmd_render(self, request: Dict) -> Dict:
+        """Request rendered image."""
+        result = self.render()
+        if result is not None:
+            img, render_ms, is_cached = result
+            self._cached_render = (img.copy(), render_ms)
+            return {
+                'ok': True,
+                'shape': list(img.shape),
+                'dtype': str(img.dtype),
+                'render_ms': render_ms,
+                'is_cached': is_cached,
+                'image_bytes': img.tobytes().hex()
+            }
+        else:
+            self.log.error("RENDER failed - result is None")
+            return {'ok': False, 'error': 'Render returned None'}
+
+    def _cmd_query_point(self, request: Dict) -> Dict:
+        """Query point index at (x, y) via ID map render."""
+        x = request.get('x', 0)
+        y = request.get('y', 0)
+        point_idx = self._query_point_at(x, y)
+        return {'ok': True, 'point_index': point_idx, 'query_x': x, 'query_y': y}
+
+    def _cmd_quit(self, request: Dict) -> Dict:
+        """Shutdown client."""
+        return {'ok': True, 'quit': True}
+
+    def _cmd_ping(self, request: Dict) -> Dict:
+        """Respond to ping."""
+        return {'ok': True, 'msg': 'pong'}
+
+    # =========================================================================
+    # Command Dispatch
+    # =========================================================================
+
+    def _handle_command(self, request: Dict) -> Dict:
+        """Handle a command from host using CommandDispatcher."""
+        self._total_handled += 1
+        return self._dispatcher.dispatch(request, client_id=self.client_id)
 
     def connect_and_run(self):
         """Connect to host and process commands."""

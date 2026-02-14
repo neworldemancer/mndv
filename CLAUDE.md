@@ -31,6 +31,7 @@ Good collaboration = clear communication + mutual feedback + shared respect.
 - **We are on windows for the host (Qt GUI) and WSL for the Open3D render clients.**
 - **Local commands are on Windows**, use accordingly or you get stuff like "/usr/bin/bash: line 1: move: command not found"
 - On host - Always use py from conda **d:\development\miniforge3\condabin\conda.bat** env `mursvis_3.12`
+- environments live in `d:\development\anaconda3\envs\`
 
 ## Project Overview
 

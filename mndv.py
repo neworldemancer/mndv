@@ -30,6 +30,9 @@ import yaml
 import mndv_data as nd_data
 import traceback
 
+from mndv_utils import ThrottledSender, AutoFPSController
+from mndv_widgets import SliderWidget
+
 
 def load_config(config_path=None):
     """Load MNDV configuration from YAML file.
@@ -141,24 +144,18 @@ def get_wsl_host_ip():
     raise RuntimeError("Could not find WSL adapter IP in ipconfig output")
 
 
-# Config
-DEFAULT_PORT = 5555
-N_POINTS = 500
+# Import centralized constants
+from mndv_constants import (
+    DEFAULT_PORT, DEFAULT_BACKGROUND,
+    POINT_SIZE_SLIDER, FIELD_SCALE_SLIDER, FIELD_COLOR_SLIDER, FIELD_LINE_WIDTH_SLIDER,
+    FRAME_INDEX_THROTTLE_MS, DEFAULT_N_POINTS,
+)
+
+N_POINTS = DEFAULT_N_POINTS
 
 SCRIPT_PATH = pl.Path(__file__).parent.resolve()
 SCRIPT_PATH = "".join([v if i>0 else v.lower() for i,v in enumerate(str(SCRIPT_PATH).replace("\\", "/").split(":"))])
 WSL_SCRIPT_PATH = "/mnt/" + SCRIPT_PATH  # "/mnt/d/development/Transformer_MSU_scripts"
-
-# Slider constants
-DEFAULT_BACKGROUND = np.array([0.1, 0.1, 0.1])
-POINT_SIZE_SLIDER_MIN = 1
-POINT_SIZE_SLIDER_MAX = 300
-POINT_SIZE_SLIDER_DEFAULT = 20  # Represents 1.0x multiplier
-
-# Field visualization slider ranges (value/100 for actual value)
-FIELD_SCALE_MIN, FIELD_SCALE_MAX, FIELD_SCALE_DEFAULT = 1, 200, 10  # 0.01x to 2.0x, default 0.1x
-FIELD_COLOR_MIN, FIELD_COLOR_MAX, FIELD_COLOR_DEFAULT = 0, 100, 80  # 0.0 to 1.0, default 0.8
-FIELD_WIDTH_MIN, FIELD_WIDTH_MAX, FIELD_WIDTH_DEFAULT = 5, 500, 50  # 0.05 to 5.0, default 0.5
 
 # Datasets directory (relative to script)
 DATASETS_DIR = pl.Path(__file__).parent / 'datasets'
@@ -564,6 +561,7 @@ class ViewportWidget(QLabel):
 
         # Callback for sending commands
         self.send_command = None
+        self.on_scale_changed = None  # Callback for sync scale
 
         # Current size
         self.render_width = 506
@@ -719,6 +717,9 @@ class ViewportWidget(QLabel):
         self._camera_dirty = True
         self.request_render()
 
+        if self.on_scale_changed:
+            self.on_scale_changed(self.client_id, self.camera_distance)
+
     def resizeEvent(self, event):
         """Handle resize - debounce and notify client."""
         super().resizeEvent(event)
@@ -800,17 +801,14 @@ class MainWindow(QMainWindow):
         self.animation_timer = QTimer()
         self.animation_timer.timeout.connect(self._advance_frame)
 
-        # Auto-FPS mode: track which clients have rendered current frame
-        self._auto_fps_pending = set()  # client_ids awaiting render completion
-        self._auto_fps_images = {}  # client_id -> (img_bytes, shape, render_ms)
-
-        # Frame index throttling - max one SET_FRAME_INDEX per 50ms
-        self._frame_idx_timer = QTimer()
-        self._frame_idx_timer.setSingleShot(True)
-        self._frame_idx_timer.timeout.connect(self._on_frame_idx_timer)
-        self._frame_idx_pending = False
-        self._pending_frame_idx = 0
-        self._last_sent_frame_idx = -1  # Track last sent to avoid redundant sends
+        # Frame index throttling using ThrottledSender
+        self._frame_idx_sender = ThrottledSender(
+            send_fn=self._do_send_frame_idx_value,
+            throttle_ms=FRAME_INDEX_THROTTLE_MS
+        )
+        
+        # Auto-FPS controller (initialized after viewports are created)
+        self._auto_fps_controller: AutoFPSController = None  # type: ignore
 
         # Setup ZMQ host
         self.zmq_thread = ZMQHostThread(port, config=self.config)
@@ -945,6 +943,7 @@ class MainWindow(QMainWindow):
         for i in range(num_heads):
             vp = ViewportWidget(i, config=self.config)
             vp.send_command = self._send_command
+            vp.on_scale_changed = self._on_viewport_scale_changed
             self.viewports.append(vp)
             row, col = i // grid_cols, i % grid_cols
             self.grid_layout.addWidget(vp, row, col)
@@ -994,6 +993,20 @@ class MainWindow(QMainWindow):
                 log.info(f" Client {i} failed to start. Output:\n{output.decode()}")
 
         log.info(f" Now have {len(self.wsl_processes)} clients, {len(self.viewports)} viewports")
+        
+        # Initialize or update AutoFPSController
+        if num_heads > 0:
+            if self._auto_fps_controller is None:
+                self._auto_fps_controller = AutoFPSController(
+                    client_count=num_heads,
+                    on_all_received=self._advance_frame,
+                    on_display_images=self._display_auto_fps_images
+                )
+            else:
+                self._auto_fps_controller.set_client_count(num_heads)
+        else:
+            if self._auto_fps_controller:
+                self._auto_fps_controller.enabled = False
 
     def _send_command(self, client_id, cmd):
         """Send command to specific client."""
@@ -1012,26 +1025,24 @@ class MainWindow(QMainWindow):
 
     def _on_image_received(self, client_id, img_bytes, shape, render_ms):
         """Handle received image."""
-        # Auto-FPS: buffer images, update all viewports together when last arrives
-        if self._auto_fps_pending:
-            self._auto_fps_images[client_id] = (img_bytes, shape, render_ms)
-            self._auto_fps_pending.discard(client_id)
-            if not self._auto_fps_pending:
-                # All clients rendered - update all viewports at once
-                max_ms = 0.0
-                for cid, (img, shp, ms) in self._auto_fps_images.items():
-                    if 0 <= cid < len(self.viewports):
-                        self.viewports[cid].set_image(img, shp, ms)
-                    max_ms = max(max_ms, ms)
-                self.timing_label.setText(f"All: {max_ms:.1f}ms")
-                self._auto_fps_images.clear()
-                # Advance to next frame
-                self._auto_fps_pending = set(range(self.num_clients))
-                self._advance_frame()
+        # Try auto-FPS controller first
+        if self._auto_fps_controller and self._auto_fps_controller.enabled:
+            self._auto_fps_controller.on_image_received(
+                client_id, (img_bytes, shape, render_ms)
+            )
         elif 0 <= client_id < len(self.viewports):
             # Normal mode: update immediately
             self.viewports[client_id].set_image(img_bytes, shape, render_ms)
             self.timing_label.setText(f"Client {client_id}: {render_ms:.1f}ms")
+    
+    def _display_auto_fps_images(self, images: dict):
+        """Display buffered auto-fps images (callback for AutoFPSController)."""
+        max_ms = 0.0
+        for cid, (img, shp, ms) in images.items():
+            if 0 <= cid < len(self.viewports):
+                self.viewports[cid].set_image(img, shp, ms)
+            max_ms = max(max_ms, ms)
+        self.timing_label.setText(f"All: {max_ms:.1f}ms")
 
     def _on_response_received(self, client_id, response):
         """Handle response from client."""
@@ -1092,9 +1103,11 @@ class MainWindow(QMainWindow):
 
     def _sync_all_settings_to_client(self, client_id):
         """Send all current UI settings to a specific client."""
-        # Point size
-        actual_size = self.point_size_slider.value() / 15.0
-        self.zmq_thread.send_command(client_id, {'cmd': 'SET_POINT_SIZE', 'size': actual_size})
+        # Point size (using SliderWidget's get_send_value)
+        self.zmq_thread.send_command(client_id, {
+            'cmd': 'SET_POINT_SIZE', 
+            'size': self.point_size_widget.get_send_value()
+        })
 
         # Background color
         r = self.red_slider.value() / 100.0
@@ -1110,16 +1123,22 @@ class MainWindow(QMainWindow):
         show_field = self.show_field_checkbox.isChecked()
         self.zmq_thread.send_command(client_id, {'cmd': 'SET_SHOW_FIELD', 'show': show_field})
 
-        field_scale = self.field_scale_slider.value() / 100.0
-        self.zmq_thread.send_command(client_id, {'cmd': 'SET_FIELD_SCALE', 'size': field_scale})
+        self.zmq_thread.send_command(client_id, {
+            'cmd': 'SET_FIELD_SCALE', 
+            'size': self.field_scale_widget.get_send_value()
+        })
 
-        field_color = self.field_color_slider.value() / 100.0
-        self.zmq_thread.send_command(client_id, {'cmd': 'SET_FIELD_COLOR', 'gray': field_color})
+        self.zmq_thread.send_command(client_id, {
+            'cmd': 'SET_FIELD_COLOR', 
+            'gray': self.field_color_widget.get_send_value()
+        })
 
-        # Line width
+        # Line width (with perspective factor)
         line_width_factor = 1. if is_perspective else 10.
-        line_width = self.field_line_width_slider.value() / 100.0
-        self.zmq_thread.send_command(client_id, {'cmd': 'SET_FIELD_LINE_WIDTH', 'width': line_width * line_width_factor})
+        self.zmq_thread.send_command(client_id, {
+            'cmd': 'SET_FIELD_LINE_WIDTH', 
+            'width': self.field_line_width_widget.get_send_value() * line_width_factor
+        })
 
         # Rendering settings
         self.zmq_thread.send_command(client_id, self._build_rendering_cmd())
@@ -1219,15 +1238,9 @@ class MainWindow(QMainWindow):
         norm_row.addWidget(self.norm_mode_combo, 1)
         pc_layout.addLayout(norm_row)
 
-        pc_layout.addWidget(QLabel("Point Size:"))
-        self.point_size_slider = QSlider(Qt.Orientation.Horizontal)
-        self.point_size_slider.setRange(POINT_SIZE_SLIDER_MIN, POINT_SIZE_SLIDER_MAX)
-        self.point_size_slider.setValue(POINT_SIZE_SLIDER_DEFAULT)
-        self.point_size_slider.valueChanged.connect(self._on_point_size_changed)
-        pc_layout.addWidget(self.point_size_slider)
-
-        self.point_size_label = QLabel(f"{POINT_SIZE_SLIDER_DEFAULT / 20.0:.2f}x")
-        pc_layout.addWidget(self.point_size_label)
+        self.point_size_widget = SliderWidget(POINT_SIZE_SLIDER)
+        self.point_size_widget.value_changed.connect(self._on_point_size_changed)
+        pc_layout.addWidget(self.point_size_widget)
 
         tab1_layout.addWidget(pc_group)
 
@@ -1241,35 +1254,17 @@ class MainWindow(QMainWindow):
         self.show_field_checkbox.stateChanged.connect(self._on_show_field_changed)
         field_layout.addWidget(self.show_field_checkbox)
 
-        field_layout.addWidget(QLabel("Field Scale:"))
-        self.field_scale_slider = QSlider(Qt.Orientation.Horizontal)
-        self.field_scale_slider.setRange(FIELD_SCALE_MIN, FIELD_SCALE_MAX)
-        self.field_scale_slider.setValue(FIELD_SCALE_DEFAULT)
-        self.field_scale_slider.valueChanged.connect(self._on_field_scale_changed)
-        field_layout.addWidget(self.field_scale_slider)
+        self.field_scale_widget = SliderWidget(FIELD_SCALE_SLIDER)
+        self.field_scale_widget.value_changed.connect(self._on_field_scale_changed)
+        field_layout.addWidget(self.field_scale_widget)
 
-        self.field_scale_label = QLabel(f"{FIELD_SCALE_DEFAULT / 100:.2f}x")
-        field_layout.addWidget(self.field_scale_label)
+        self.field_color_widget = SliderWidget(FIELD_COLOR_SLIDER)
+        self.field_color_widget.value_changed.connect(self._on_field_color_changed)
+        field_layout.addWidget(self.field_color_widget)
 
-        field_layout.addWidget(QLabel("Field Color (gray):"))
-        self.field_color_slider = QSlider(Qt.Orientation.Horizontal)
-        self.field_color_slider.setRange(FIELD_COLOR_MIN, FIELD_COLOR_MAX)
-        self.field_color_slider.setValue(FIELD_COLOR_DEFAULT)
-        self.field_color_slider.valueChanged.connect(self._on_field_color_changed)
-        field_layout.addWidget(self.field_color_slider)
-
-        self.field_color_label = QLabel(f"{FIELD_COLOR_DEFAULT / 100:.2f}")
-        field_layout.addWidget(self.field_color_label)
-
-        field_layout.addWidget(QLabel("Field Line Width:"))
-        self.field_line_width_slider = QSlider(Qt.Orientation.Horizontal)
-        self.field_line_width_slider.setRange(FIELD_WIDTH_MIN, FIELD_WIDTH_MAX)
-        self.field_line_width_slider.setValue(FIELD_WIDTH_DEFAULT)
-        self.field_line_width_slider.valueChanged.connect(self._on_field_line_width_changed)
-        field_layout.addWidget(self.field_line_width_slider)
-
-        self.field_line_width_label = QLabel(f"{FIELD_WIDTH_DEFAULT / 100:.2f}")
-        field_layout.addWidget(self.field_line_width_label)
+        self.field_line_width_widget = SliderWidget(FIELD_LINE_WIDTH_SLIDER)
+        self.field_line_width_widget.value_changed.connect(self._on_field_line_width_changed)
+        field_layout.addWidget(self.field_line_width_widget)
 
         tab1_layout.addWidget(field_group)
 
@@ -1334,6 +1329,10 @@ class MainWindow(QMainWindow):
         self.perspective_checkbox.setChecked(True)
         self.perspective_checkbox.stateChanged.connect(self._on_perspective_changed)
         camera_layout.addWidget(self.perspective_checkbox)
+
+        self.sync_scale_checkbox = QCheckBox("Synchronize scale")
+        self.sync_scale_checkbox.setChecked(False)
+        camera_layout.addWidget(self.sync_scale_checkbox)
 
         tab2_layout.addWidget(camera_group)
 
@@ -1512,27 +1511,12 @@ class MainWindow(QMainWindow):
         return np.array(list(c), dtype=np.float32)
 
     def _request_frame_idx(self, idx):
-        """Request frame index change (throttled - max one per 50ms)."""
-        self._pending_frame_idx = idx
-        if not self._frame_idx_pending:
-            # No pending send - send immediately
-            self._do_send_frame_idx()
-        # If already pending, timer will pick up the latest index when it fires
+        """Request frame index change (throttled)."""
+        self._frame_idx_sender.request(idx)
 
-    def _do_send_frame_idx(self):
-        """Actually send frame index to all clients."""
-        self._broadcast_to_renderers({'cmd': 'SET_FRAME_INDEX', 'index': self._pending_frame_idx})
-        self._last_sent_frame_idx = self._pending_frame_idx
-        # Mark pending and schedule timer - if new requests come before timer fires,
-        # they just update _pending_frame_idx; timer will send the latest
-        self._frame_idx_pending = True
-        self._frame_idx_timer.start(50)
-
-    def _on_frame_idx_timer(self):
-        """Timer callback - send if pending value changed."""
-        self._frame_idx_pending = False
-        if self._pending_frame_idx != self._last_sent_frame_idx:
-            self._do_send_frame_idx()
+    def _do_send_frame_idx_value(self, idx):
+        """Callback for ThrottledSender - actually send frame index."""
+        self._broadcast_to_renderers({'cmd': 'SET_FRAME_INDEX', 'index': idx})
 
     def _on_array_changed(self, value):
         """Handle array change - send just index to all clients."""
@@ -1549,13 +1533,9 @@ class MainWindow(QMainWindow):
         # Request renders
         self._render_all()
 
-    def _on_point_size_changed(self, value):
-        """Handle point size change."""
-        multiplier = value / 20.0
-        self.point_size_label.setText(f"{multiplier:.2f}x")
-        # Divide by 15 for offscreen rendering scale
-        actual_size = value / 15.0
-        self._broadcast_to_renderers({'cmd': 'SET_POINT_SIZE', 'size': actual_size})
+    def _on_point_size_changed(self, send_value):
+        """Handle point size change. Receives send_value from SliderWidget."""
+        self._broadcast_to_renderers({'cmd': 'SET_POINT_SIZE', 'size': send_value})
         self._render_all()
 
     def _on_background_changed(self):
@@ -1572,36 +1552,38 @@ class MainWindow(QMainWindow):
         self._broadcast_to_renderers({'cmd': 'SET_PROJECTION', 'perspective': is_perspective})
         self._render_all()
 
+    def _on_viewport_scale_changed(self, source_id, distance):
+        """Synchronize zoom across all viewports when sync scale is enabled."""
+        if not self.sync_scale_checkbox.isChecked():
+            return
+        for vp in self.viewports:
+            if vp.client_id != source_id:
+                vp.camera_distance = distance
+                vp._camera_dirty = True
+                vp.request_render()
+
     def _on_show_field_changed(self, state):
         """Handle show field checkbox."""
         show = (state == Qt.CheckState.Checked.value)
         self._broadcast_to_renderers({'cmd': 'SET_SHOW_FIELD', 'show': show})
         self._render_all()
 
-    def _on_field_scale_changed(self, value):
-        """Handle field size slider change."""
-        # Slider range 1-200 maps to 0.01x-2.0x
-        size = value / 100.0
-        self.field_scale_label.setText(f"{size:.2f}x")
-        self._broadcast_to_renderers({'cmd': 'SET_FIELD_SCALE', 'size': size})
+    def _on_field_scale_changed(self, send_value):
+        """Handle field size slider change. Receives send_value from SliderWidget."""
+        self._broadcast_to_renderers({'cmd': 'SET_FIELD_SCALE', 'size': send_value})
         self._render_all()
 
-    def _on_field_color_changed(self, value):
-        """Handle field color slider change."""
-        # Slider range 0-100 maps to 0.0-1.0 grayscale
-        gray = value / 100.0
-        self.field_color_label.setText(f"{gray:.2f}")
-        self._broadcast_to_renderers({'cmd': 'SET_FIELD_COLOR', 'gray': gray})
+    def _on_field_color_changed(self, send_value):
+        """Handle field color slider change. Receives send_value from SliderWidget."""
+        self._broadcast_to_renderers({'cmd': 'SET_FIELD_COLOR', 'gray': send_value})
         self._render_all()
 
-    def _on_field_line_width_changed(self, value):
-        """Handle line width slider change."""
-        # Slider range 5-500 maps to 0.05-5.0
+    def _on_field_line_width_changed(self, send_value):
+        """Handle line width slider change. Receives send_value from SliderWidget."""
+        # Apply perspective factor (lines appear thinner in orthographic mode)
         is_perspective = self.perspective_checkbox.isChecked()
         line_width_factor = 1. if is_perspective else 10.
-        width = value / 100.0
-        self.field_line_width_label.setText(f"{width:.2f}")
-        self._broadcast_to_renderers({'cmd': 'SET_FIELD_LINE_WIDTH', 'width': width * line_width_factor})
+        self._broadcast_to_renderers({'cmd': 'SET_FIELD_LINE_WIDTH', 'width': send_value * line_width_factor})
         self._render_all()
 
     def _on_rendering_changed(self, _=None):
@@ -1626,19 +1608,16 @@ class MainWindow(QMainWindow):
 
     def _flush_auto_fps_images(self):
         """Display any buffered auto-fps images and clear state."""
-        # Display buffered images
-        for cid, (img, shp, ms) in self._auto_fps_images.items():
-            if 0 <= cid < len(self.viewports):
-                self.viewports[cid].set_image(img, shp, ms)
-        self._auto_fps_images.clear()
-        self._auto_fps_pending.clear()
+        if self._auto_fps_controller:
+            self._auto_fps_controller.flush()
 
     def _on_auto_play_changed(self, state):
         """Handle auto-play toggle."""
         if state == Qt.CheckState.Checked.value:
             if self.auto_fps_checkbox.isChecked():
-                # Auto-FPS mode: trigger first frame, rest follows on render complete
-                self._auto_fps_pending = set(range(self.num_clients))
+                # Auto-FPS mode: enable controller and trigger first frame
+                if self._auto_fps_controller:
+                    self._auto_fps_controller.enabled = True
                 self._advance_frame()
             else:
                 # Fixed FPS mode: use timer
@@ -1647,7 +1626,8 @@ class MainWindow(QMainWindow):
                 self.animation_timer.start(interval)
         else:
             self.animation_timer.stop()
-            self._flush_auto_fps_images()
+            if self._auto_fps_controller:
+                self._auto_fps_controller.enabled = False
 
     def _on_auto_fps_changed(self, state):
         """Handle auto-FPS toggle."""
@@ -1659,10 +1639,12 @@ class MainWindow(QMainWindow):
         if self.auto_play_checkbox.isChecked():
             if auto_fps:
                 self.animation_timer.stop()
-                self._auto_fps_pending = set(range(self.num_clients))
+                if self._auto_fps_controller:
+                    self._auto_fps_controller.enabled = True
                 self._advance_frame()
             else:
-                self._flush_auto_fps_images()
+                if self._auto_fps_controller:
+                    self._auto_fps_controller.enabled = False
                 fps = self.fps_slider.value()
                 interval = int(1000 / fps)
                 self.animation_timer.start(interval)
