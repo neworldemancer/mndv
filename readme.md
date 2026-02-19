@@ -254,11 +254,25 @@ python mndv.py
 
 **Windows (Qt Host):**
 ```bash
-mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt6 open3d pyzmq scikit-learn umap-learn
+mamba create -n mursvis_3.12 --use-uv python==3.12 numpy pyqt6 open3d pyzmq scikit-learn umap-learn pyyaml
+pip install datatour
 ```
 
 **WSL (Render Clients):**
 ```bash
+# update if needed
+sudo apt-get update
+sudo apt-get install -y libgomp1
+
+# set correct permisisons:
+sudo nano /etc/wsl.conf
+# then add (w/o #)
+# [automount]
+# options = "metadata,umask=22,fmask=11"
+
+# install uv if needed:
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
 # Using uv (recommended)
 cd /mnt/d/development/Transformer_MSU_scripts
 uv sync
