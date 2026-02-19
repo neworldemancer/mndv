@@ -23,6 +23,14 @@ else
   # IP provided - run via uv (WSL mode)
   echo "Running via uv with HOST=$HOST PORT=$PORT"
   source $HOME/.local/bin/env
+
+  if [ -d "/usr/lib/wsl/lib" ]; then
+    # Hardware-specific optimization for NVIDIA GPUs in WSL
+    export MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
+    export GALLIUM_DRIVER=d3d12
+    export LIBGL_ALWAYS_SOFTWARE=false
+  fi
+
   uv run python mndv_cli.py \
     --id "$ID" \
     --width "$WIDTH" \

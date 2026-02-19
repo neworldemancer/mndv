@@ -11,6 +11,9 @@ Usage (in WSL):
 
 """
 
+#import os
+#os.environ['EGL_PLATFORM'] = 'surfaceless' 
+
 import sys
 import time
 import argparse
@@ -18,6 +21,7 @@ import logging
 import numpy as np
 import open3d as o3d
 import zmq
+from zmq.utils.monitor import recv_monitor_message
 import random
 import pickle
 from pathlib import Path
@@ -30,6 +34,11 @@ DEFAULT_HOST = "172.19.208.1"
 DEFAULT_PORT = 5555
 WIDTH = 800
 HEIGHT = 600
+
+# Server crash detection
+_HEARTBEAT_IVL_MS    = 5_000   # Send ZMTP heartbeat every 5s
+_HEARTBEAT_TIMEOUT_MS = 15_000  # Hard-crash detection: disconnect if no heartbeat for 15s
+_RECONNECT_GRACE_S   = 10.0    # After disconnect: exit if not reconnected within 10s
 
 
 class Open3DRenderClient:
@@ -141,7 +150,8 @@ class Open3DRenderClient:
                 self.renderer = None
 
             self.renderer = o3d.visualization.rendering.OffscreenRenderer(
-                self.width, self.height
+                self.width, self.height,
+                # headless=True #not needed in 0.16+
             )
 
             self.scene = self.renderer.scene
@@ -825,9 +835,19 @@ class Open3DRenderClient:
 
         self.socket.setsockopt(zmq.SNDHWM, 0)  # No send high-water mark
         self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
+
+        # ZMTP heartbeats - detect hard crashes (no TCP FIN) within ~15s
+        self.socket.setsockopt(zmq.HEARTBEAT_IVL,     _HEARTBEAT_IVL_MS)
+        self.socket.setsockopt(zmq.HEARTBEAT_TIMEOUT, _HEARTBEAT_TIMEOUT_MS)
+        self.socket.setsockopt(zmq.HEARTBEAT_TTL,     _HEARTBEAT_TIMEOUT_MS)
+
+        # Socket monitor - detect normal disconnects near-instantly via TCP FIN
+        monitor_addr = f"inproc://monitor-{self.client_id}"
+        self.socket.monitor(monitor_addr, zmq.EVENT_CONNECTED | zmq.EVENT_DISCONNECTED)
+        self._monitor_sock = self.context.socket(zmq.PAIR)
+        self._monitor_sock.connect(monitor_addr)
+
         self.socket.connect(server_addr)
-        self.socket.setsockopt(zmq.SNDHWM, 0)  # No send high-water mark
-        self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
 
         # Register with host
         self._send({
@@ -841,9 +861,28 @@ class Open3DRenderClient:
         # Main loop
         running = True
         self._last_recv_time = time.perf_counter()
+        self._disconnect_at = None  # set to perf_counter() on disconnect, None when connected
 
         while running:
             try:
+                # Check socket monitor for server disconnect / reconnect events
+                while self._monitor_sock.poll(0):
+                    evt = recv_monitor_message(self._monitor_sock)
+                    if evt['event'] == zmq.EVENT_DISCONNECTED:
+                        self._disconnect_at = time.perf_counter()
+                        self.log.warning("Server disconnected (TCP closed)")
+                    elif evt['event'] == zmq.EVENT_CONNECTED:
+                        if self._disconnect_at is not None:
+                            self.log.info("Reconnected to server, resetting watchdog")
+                        self._disconnect_at = None
+
+                # Exit if disconnected and grace period expired
+                if self._disconnect_at is not None:
+                    if time.perf_counter() - self._disconnect_at > _RECONNECT_GRACE_S:
+                        self.log.warning(f"Server gone for >{_RECONNECT_GRACE_S:.0f}s, exiting")
+                        running = False
+                        break
+
                 # Wait for command from host
                 if self.socket.poll(1000):  # 1s timeout
                     recv_time = time.perf_counter()
@@ -894,6 +933,9 @@ class Open3DRenderClient:
 
     def shutdown(self):
         """Clean shutdown."""
+        if hasattr(self, '_monitor_sock') and self._monitor_sock:
+            self._monitor_sock.close()
+            self._monitor_sock = None
         if self.socket:
             self.socket.close()
         if self.context:

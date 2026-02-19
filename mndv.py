@@ -1806,28 +1806,21 @@ class MainWindow(QMainWindow):
         self.current_ds_dir = ds_dir
         self.frames_info = nd_data.load_frames_info(ds_dir)
 
-        # Load frames_info and show selection dialog
-        if self.frames_info:
-            dialog = DatasetDialog(ds_dir, self.frames_info, self)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
-                return  # User cancelled
+        # Load frames_info and show selection dialog (even if no frames yet)
+        dialog = DatasetDialog(ds_dir, self.frames_info, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return  # User cancelled
 
-            result = dialog.get_result()
-            if result is None:
-                return
+        result = dialog.get_result()
+        if result is None:
+            return
 
-            frames_id, n_rot, n_steps, generate_new = result
-            self.current_frames_id = frames_id
+        frames_id, n_rot, n_steps, generate_new = result
+        self.current_frames_id = frames_id
 
-            # Update UI with selected params
-            self.n_rot_input.setText(str(n_rot))
-            self.n_steps_input.setText(str(n_steps))
-        else:
-            # No existing frames - will generate with current UI params
-            generate_new = True
-            n_rot = int(self.n_rot_input.text() or "10")
-            n_steps = int(self.n_steps_input.text() or "180")
-            self.current_frames_id = 1
+        # Update UI with selected params
+        self.n_rot_input.setText(str(n_rot))
+        self.n_steps_input.setText(str(n_steps))
 
         # Broadcast samples file info to display clients
         samples_path = ds_dir / 'samples.pkl'
@@ -2052,29 +2045,35 @@ class MainWindow(QMainWindow):
 
 def main():
     global log
-    log = setup_logger()
+    try:
+        log = setup_logger()
 
-    parser = argparse.ArgumentParser(description='NDV Display Host')
-    parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='ZMQ port')
-    args = parser.parse_args()
+        parser = argparse.ArgumentParser(description='NDV Display Host')
+        parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='ZMQ port')
+        args = parser.parse_args()
 
-    log.info("=" * 60)
-    log.info("NDV Display Host v3.7")
-    log.info("=" * 60)
-    log.info(f"Port: {args.port}")
+        log.info("=" * 60)
+        log.info("NDV Display Host v3.7")
+        log.info("=" * 60)
+        log.info(f"Port: {args.port}")
 
-    app = QApplication(sys.argv)
-    window = MainWindow(
-        port=args.port
-    )
-    window.show()
+        app = QApplication(sys.argv)
+        window = MainWindow(
+            port=args.port
+        )
+        window.show()
 
-    log.info("Window shown")
-    log.info("- Generate Test Data: Create point cloud")
-    log.info("- Mouse drag/wheel in viewports: Camera control")
-    log.info("- Close window: Terminates all clients")
+        log.info("Window shown")
+        log.info("- Generate Test Data: Create point cloud")
+        log.info("- Mouse drag/wheel in viewports: Camera control")
+        log.info("- Close window: Terminates all clients")
 
-    sys.exit(app.exec())
+    except Exception as e:
+        tb = traceback.format_exc()
+        log.error(f" Traceback: \n {tb}\n")
+        
+    finally:
+        sys.exit(app.exec())
 
 
 if __name__ == "__main__":
