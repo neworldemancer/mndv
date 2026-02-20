@@ -7,6 +7,12 @@ Usage:
     python generate_datasets.py                    # Use default config
     python generate_datasets.py --config my.yml    # Use custom config
     python generate_datasets.py --force            # Regenerate all files
+
+    # Import from MuRS NPZ format:
+    python generate_datasets.py --import-murs path/to/state.npz
+    python generate_datasets.py --import-murs path/to/state.npz --batch-start 0 --n-batch-samples 32
+    python generate_datasets.py --import-murs path/to/state.npz --force --generate-frames
+    python generate_datasets.py --import-murs path/to/state.npz --generate-frames --n-rot 10 --n-steps 180
 """
 
 import argparse
@@ -387,6 +393,8 @@ def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
     n_heads = data['n_heads']
     colors = data['colors']
 
+    #
+
     # Allocate new frames_id
     if existing_id and force:
         frames_id = existing_id
@@ -409,6 +417,7 @@ def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
         head_data = data['heads'][head_idx]
         x_nd = head_data['points']
         f_nd = head_data.get('fields')
+
 
         for norm_mode in norm_modes:
             # Normalize data
@@ -555,6 +564,105 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
     return True
 
 
+def convert_murs_to_mndv(interm_state_fn: str | Path,
+                         n_batch_samples: int | None = None,
+                         batch_start: int = 0,
+
+):
+    """
+    Convert MuRS representation_proj to MNDV v3.7 dict.
+
+    representation_proj : np.ndarray
+        Shape (L, B, T, H, D), e.g. (4, 512, 77, 16, 8)
+
+
+    Parameters
+    ----------
+    n_batch_samples : int | None
+        Number of batch samples to take from B dimension (first N from batch_start).
+        If None, take all remaining samples from batch_start.
+    batch_start : int
+        Start index in B dimension (default 0).
+
+    Returns
+    -------
+    dict
+        MNDV data dict from create_nd_data().
+    """
+
+    interm_state_fn = Path(interm_state_fn)
+    Z = np.load(str(interm_state_fn), allow_pickle=True)
+
+    R = np.asarray(Z['representation_proj'])
+    Q = np.asarray(Z['charge_proj'])
+    U = np.asarray(Z['update_repr'])
+
+
+
+    assert R.ndim == 5, f"Expected shape (L,B,T,H,D), got {R.shape}"
+    assert U.ndim == 5, f"Expected shape (L,B,T,H,D), got {U.shape}"
+    assert R.shape == U.shape, f"Expected updates shape same as representation_proj, got U.shape={U.shape}, R.shape={R.shape}"
+    L, B, T, H, D = R.shape
+
+    if not (0 <= batch_start < B):
+        raise ValueError(f"batch_start must be in [0, {B - 1}], got {batch_start}")
+
+    if n_batch_samples is None:
+        b_end = B
+    else:
+        n_batch_samples = int(n_batch_samples)
+        if n_batch_samples <= 0:
+            raise ValueError("n_batch_samples must be > 0 or None")
+        b_end = min(batch_start + n_batch_samples, B)
+
+    R_sel = R[:, batch_start:b_end]  # (L, B_sel, T, H, D)
+    U_sel = U[:, batch_start:b_end]
+    Q_sel = Q[:, batch_start:b_end]
+
+    B_sel = R_sel.shape[1]
+    S = L * B_sel * T
+
+    # points per head: (S, D)
+    points_hsc = []
+    fields_hsc = []
+    charges_hs = []
+
+    for h in range(H):
+        pts = R_sel[:, :, :, h, :].reshape(S, D).astype(np.float64, copy=False)
+        points_hsc.append(pts)
+
+        fld = U_sel[:, :, :, h, :].reshape(S, D).astype(np.float64, copy=False)
+        fields_hsc.append(fld)
+
+        crg = Q_sel[:, :, :, h].reshape(S).astype(np.float64, copy=False)
+        charges_hs.append({'q':crg})
+
+
+    # labels aligned with flatten order (l, b, t)
+    layer_idx = np.repeat(np.arange(L), B_sel * T)
+    seq_pos = np.tile(np.arange(T), L * B_sel)
+    sample_local = np.tile(np.repeat(np.arange(B_sel), T), L)
+    sample_global = sample_local + batch_start
+
+    labels = {
+        "layer_idx": layer_idx.astype(int).tolist(),
+        "seq_pos": seq_pos.astype(int).tolist(),
+        "sample_idx": sample_global.astype(int).tolist(),
+    }
+
+    nd_data = create_nd_data(points_hsc=points_hsc, fields_hsc=None, labels=labels, charges_hs=charges_hs)
+
+    tgt_dir = Path(__file__).parent/'datasets'/(interm_state_fn.parent.stem)
+
+    if tgt_dir.exists():
+        raise FileExistsError(tgt_dir)
+    else:
+        tgt_dir.mkdir(exist_ok=True, parents=True)
+
+    save_dataset_nd(tgt_dir, nd_data)
+
+    return nd_data
+
 def main():
     parser = argparse.ArgumentParser(description='Generate MNDV datasets')
     parser.add_argument('--config', default='datasets_config.yml',
@@ -563,10 +671,77 @@ def main():
                         help='Regenerate even if files exist')
     parser.add_argument('--log-dir', default='logs',
                         help='Directory for log files')
+
+    # MuRS import args
+    murs_group = parser.add_argument_group('MuRS import', 'Import data from MuRS NPZ format')
+    murs_group.add_argument('--import-murs', metavar='NPZ_FILE',
+                            help='Path to MuRS intermediate state .npz file to import')
+    murs_group.add_argument('--batch-start', type=int, default=0,
+                            help='Start index in B (batch) dimension (default: 0)')
+    murs_group.add_argument('--n-batch-samples', type=int, default=None,
+                            help='Number of batch samples to take from B dimension (default: all)')
+    murs_group.add_argument('--generate-frames', action='store_true',
+                            help='Generate projection frames after import')
+    murs_group.add_argument('--n-rot', type=int, default=10,
+                            help='Number of rotation axes for frame generation (default: 10)')
+    murs_group.add_argument('--n-steps', type=int, default=180,
+                            help='Frames per rotation for frame generation (default: 180)')
+
     args = parser.parse_args()
 
     # Setup logging
     setup_logging(args.log_dir)
+
+    # ------------------------------------------------------------------
+    # MuRS import mode
+    # ------------------------------------------------------------------
+    if args.import_murs:
+        npz_path = Path(args.import_murs)
+        if not npz_path.exists():
+            log(f"ERROR: NPZ file not found: {npz_path}")
+            return
+
+        log("=" * 60)
+        log("MuRS -> MNDV Import")
+        log("=" * 60)
+        log(f"  Source : {npz_path}")
+        log(f"  batch_start     : {args.batch_start}")
+        log(f"  n_batch_samples : {args.n_batch_samples}")
+
+        tgt_dir = Path(__file__).parent / 'datasets' / npz_path.stem
+        if tgt_dir.exists():
+            if args.force:
+                import shutil
+                log(f"  --force: removing existing {tgt_dir}")
+                shutil.rmtree(tgt_dir)
+            else:
+                log(f"ERROR: Target directory already exists: {tgt_dir}")
+                log("  Use --force to overwrite.")
+                return
+
+        t0 = time.time()
+        nd_data = convert_murs_to_mndv(
+            interm_state_fn=npz_path,
+            n_batch_samples=args.n_batch_samples,
+            batch_start=args.batch_start,
+        )
+        log(f"Saved nd.pkl -> {tgt_dir}")
+        log(f"  {nd_data['n_heads']} heads, {nd_data['n_samples']} samples, {nd_data['n_dims']} dims")
+        log(f"  Import time: {format_time(time.time() - t0)}")
+
+        if args.generate_frames:
+            log("")
+            generate_dataset_frames(tgt_dir, args.n_rot, args.n_steps, force=args.force)
+
+        log("")
+        log("=" * 60)
+        log("Done!")
+        log("=" * 60)
+        return
+
+    # ------------------------------------------------------------------
+    # Normal dataset generation mode
+    # ------------------------------------------------------------------
 
     # Load config
     with open(args.config, 'r') as f:

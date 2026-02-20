@@ -32,8 +32,11 @@ v3.7 accepts N-dimensional point clouds and projects them into animated 3D frame
     'n_dims': int,            # Original dimensionality
     'heads': [                # List of head data
         {
-            'points': (S, D) float64,   # Nd positions
-            'fields': (S, D) float64,   # Nd vectors (optional, can be None)
+            'points': np.ndarray(S, D) float64,   # Nd positions
+            'fields': np.ndarray(S, D) float64,   # Nd vectors (optional, can be None),
+            'charges': {
+                            'charge_name': np.ndarray(S)    float64,   # scalar charges
+                      } (optional, defaults to {})
         },
         ...
     ],

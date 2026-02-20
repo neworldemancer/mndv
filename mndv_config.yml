@@ -11,7 +11,7 @@ displays:
 zmq:
   default_port: 5555
   port_retry_count: 1000    # Max port increment attempts if default in use
-  poll_timeout_ms: 100      # ZMQ poll timeout for host
+  poll_timeout_ms: 10      # ZMQ poll timeout for host
 
 # Rendering defaults
 rendering:

@@ -1960,6 +1960,12 @@ class MainWindow(QMainWindow):
 
             x_nd = head_data['points']
             f_nd = head_data['fields']
+            q_nd = head_data.get('charges', {})
+
+            colors_dict_h = colors_dict.copy()
+            for q_name, q_arr in q_nd.items():
+                cols = nd_data.charge_color_scale(q_arr)
+                colors_dict_h[q_name] = cols
 
             # Generate projection for each norm type
             for norm_mode in all_norms:
@@ -1978,7 +1984,7 @@ class MainWindow(QMainWindow):
                 log.info(f" Projecting head {head_idx} with norm={norm_mode}...")
                 frames = nd_data.project_to_frames(x_nd_norm, f_nd_norm,
                                                    n_rot, n_steps,
-                                                   colors_dict)
+                                                   colors_dict_h)
 
                 # Save frame file
                 nd_data.save_frames(frame_path, frames)

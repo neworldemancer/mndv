@@ -242,12 +242,13 @@ def generate_nd_data(num_heads:int, n_samples:int, n_dims:int,
         xs_nd.append(x_nd)
         fs_nd.append(fields_nd)
 
-    data = create_nd_data(xs_nd, fs_nd, labels)
+    data = create_nd_data(points_hsc=xs_nd, fields_hsc=fs_nd, labels=labels)
 
     return data
 
 def create_nd_data(points_hsc: np.ndarray | list[np.ndarray],
                    fields_hsc: np.ndarray | list[np.ndarray] | None=None,
+                   charges_hs: list[dict[str, np.ndarray]] | None=None,
                    labels: dict[str, list[int]]|None=None,
                    samples_file: str|None=None
                    ):
@@ -260,6 +261,7 @@ def create_nd_data(points_hsc: np.ndarray | list[np.ndarray],
     Args:
         points_hsc: (n_heads, n_samples, n_dims) array of Nd points
         fields_hsc: (n_heads, n_samples, n_dims) array of Nd normals (optional)
+        charges_hs: [{'charge_name': (n_samples) array of scalars}]list of n_heads
         labels: Optional dict of label_name -> list of int labels ("class")
             (length n_samples)
         samples_file: Optional filename of raw samples file (in same directory)
@@ -291,9 +293,15 @@ def create_nd_data(points_hsc: np.ndarray | list[np.ndarray],
         else:
             f_nd = None
 
+        if charges_hs is not None:
+            q_nd = charges_hs[head_idx]
+        else:
+            q_nd = {}
+
         data['heads'].append({
             'points': x_nd,
             'fields': f_nd,
+            'charges': q_nd
         })
 
     return data
@@ -684,3 +692,78 @@ def list_datasets(datasets_root):
             datasets.append(d.name)
 
     return sorted(datasets)
+
+
+
+_cmap = None
+
+
+class CMap:
+    def __init__(self, v_min: float, v_max: float):
+        self.v_min = v_min
+        self.v_max = v_max
+
+        self.col_0 = (1., 1., 1.)
+        self.col_n = (0., 102. / 255., 204. / 255.)
+        self.col_p = (1., 51. / 255., 0.)
+        self.col_0 = np.array(self.col_0, dtype=np.float32)
+        self.col_n = np.array(self.col_n, dtype=np.float32)
+        self.col_p = np.array(self.col_p, dtype=np.float32)
+
+    def __call__(self, v: np.ndarray | float):
+        # negative numbers are interpolated between self.col_0 @ 0 and self.col_n @ v_min
+        # same for positive:  self.col_0 @ 0 and self.col_p @ v_max
+
+        f0 = np.zeros_like(v, dtype=np.float32)
+        v_neg = v <= 0.
+        v_neg_lim = v <= self.v_min
+        v_pos_lim = v >= self.v_max
+
+        if isinstance(v, np.ndarray):
+            f_0_neg = f0.copy()
+            f_neg = f0.copy()
+            f_0_pos = f0.copy()
+            f_pos = f0.copy()
+            f_0_neg[v_neg * ~v_neg_lim] = ((v - self.v_min) / (0 - self.v_min))[v_neg * ~v_neg_lim]
+            f_neg[v_neg] = (1 - f_0_neg)[v_neg]
+            f_0_pos[~v_neg * ~v_pos_lim] = ((self.v_max - v) / (self.v_max - 0))[~v_neg * ~v_pos_lim]
+            f_pos[~v_neg] = (1 - f_0_pos)[~v_neg]
+            # interpolate col_n..col_0 with f_
+            # shape of factors = same as v. we need tp explicitly expand dims to multiple like above:
+            f_neg = f_neg[..., np.newaxis]
+            f_pos = f_pos[..., np.newaxis]
+            f_0_pos = f_0_pos[..., np.newaxis]
+            f_0_neg = f_0_neg[..., np.newaxis]
+
+            nd = v.ndim
+            # add nd axes at position 0 to self.col_0:
+            col_0 = self.col_0.copy()
+            col_n = self.col_n.copy()
+            col_p = self.col_p.copy()
+            for i in range(nd):
+                col_0 = col_0[np.newaxis, ...]
+                col_n = col_n[np.newaxis, ...]
+                col_p = col_p[np.newaxis, ...]
+
+            print(f_neg.shape, f_0_neg.shape, f_0_pos.shape, f_pos.shape)
+            print(col_n.shape, col_0.shape, col_p.shape)
+            cols = f_neg * col_n + (f_0_neg + f_0_pos) * col_0 + f_pos * col_p
+
+        else:
+            f_0_neg = 0 if v_neg_lim else ((v - self.v_min) / (0 - self.v_min) if v_neg else f0)
+            f_neg = (1 - f_0_neg) if v_neg else f0
+            f_0_pos = 0 if v_pos_lim else ((self.v_max - v) / (self.v_max - 0) if not v_neg else f0)
+            f_pos = (1 - f_0_pos) if not v_neg else f0
+            cols = f_neg * self.col_n + (f_0_neg + f_0_pos) * self.col_0 + f_pos * self.col_p
+        return cols
+
+
+def charge_color_scale(v: float|np.ndarray, v_min: float=-6., v_max: float=6.):
+    # assuming charge values are between -6 and 6, we need color mapping for positive (shades of red) and
+    # negative(shades of blue) colors, rgb values.
+    global _cmap
+    if _cmap is None:
+        _cmap = CMap(v_min, v_max)
+
+    colors = _cmap(v)
+    return colors
