@@ -708,7 +708,7 @@ def main():
         log(f"  batch_start     : {args.batch_start}")
         log(f"  n_batch_samples : {args.n_batch_samples}")
 
-        tgt_dir = Path(__file__).parent / 'datasets' / npz_path.stem
+        tgt_dir = Path(__file__).parent / 'datasets' / npz_path.parent.stem
         if tgt_dir.exists():
             if args.force:
                 import shutil
