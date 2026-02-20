@@ -2,7 +2,7 @@
 
 Point cloud visualizer for native-dimensional scatter plot data using PyQt6 GUI with Open3D rendering.
 
-**Current Version:** v3.7.2 Patch Release (Feb 2026)
+**Current Version:** v3.7.3 Patch Release (Feb 2026)
 
 ## Versions
 
@@ -15,6 +15,7 @@ Point cloud visualizer for native-dimensional scatter plot data using PyQt6 GUI 
 | v3.7    | **Release** | N-dimensional visualization via datatour projections, data I/O             |
 | v3.7.1  | Patch release | Improved UX, better dataset structure, sample datasets generation   |
 | v3.7.2  | Patch release | Code modularization, common zoom, bug fixes                        |
+| v3.7.3  | Patch release | ZMQ thread-safety, first-render settings fix, conda path override  |
 
 
 ## Data Format (v3.7)
@@ -264,7 +265,7 @@ pip install datatour
 sudo apt-get update
 sudo apt-get install -y libgomp1
 
-# set correct permisisons:
+# set correct permissions:
 sudo nano /etc/wsl.conf
 # then add (w/o #)
 # [automount]
@@ -286,15 +287,45 @@ mamba activate mursvis_3.12
 m.bat
 ```
 
-Use port to run multiple instances on the same machine 
+Use port to run multiple instances on the same machine
 (e.g., for comparing different datasets side by side) - just make sure to use different ports for each instance.
+
+### Machine-local conda path
+
+`m.bat` and `m.sh` contain a default conda installation path
+(`d:\development\miniforge3\...`). If your conda lives elsewhere, create
+a **gitignored** override file next to the launch script:
+
+**Windows (`user_conda_path.bat`):**
+```batch
+call C:\Users\YourName\miniforge3\condabin\conda.bat activate mursvis_3.12
+```
+
+**Git Bash (`user_conda_path.sh`):**
+```bash
+source /your/path/miniforge3/etc/profile.d/conda.sh
+conda activate mursvis_3.12
+```
+
+These files are listed in `.gitignore` and will never be committed.
+
+## v3.7.3 - Patch Release
+
+Bug fixes and robustness improvements:
+
+- **ZMQ thread-safety** — all socket operations now go through a queue; `send_command`/`send_to_all` only enqueue, `_drain_outgoing` does all actual sends in the ZMQ thread
+- **Client count denominator fix** — client count correctly includes display processes everywhere
+- **First-render correctness** — removed premature `_render_all()` call from `_load_norm_frames()`; render is now triggered only after settings are synced, so the first frame uses the actual UI settings (orthographic, correct point size, etc.)
+- **ZMQ thread resilience** — `_drain_outgoing` now catches and logs unexpected exceptions instead of crashing the thread silently
+- **UI defaults** — orthographic projection on by default; sync-scale-on by default
+- **Machine-local conda path override** — `m.bat`/`m.sh` check for `user_conda_path.bat`/`user_conda_path.sh` before using the default path
 
 
 
 ## Files
 
 ```
-# v3.7.2 - Main Application
+# v3.7.3 - Main Application
 mndv.py                  # Qt host + ZMQ server + data management
 mndv_data.py             # Data management module (pure functions)
 mndv_constants.py        # Centralized constants and slider configs
@@ -307,6 +338,8 @@ image_display_client.py  # Sample inspector for images (display client)
 mndv_config.yml          # Host configuration (timing, defaults)
 m.bat                    # Windows batch script to start MNDV visualizer
 m.sh                     # Git Bash launch script
+user_conda_path.bat      # (gitignored) Machine-local conda path for m.bat
+user_conda_path.sh       # (gitignored) Machine-local conda path for m.sh
 
 # Dataset Generation
 generate_datasets.py     # Unified dataset generator (PCA, UMAP, FCN, CNN)

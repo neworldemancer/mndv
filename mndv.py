@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage, QIntValidator, QIcon
 
+import queue as _queue
 import yaml
 import mndv_data as nd_data
 import traceback
@@ -331,8 +332,13 @@ class ZMQHostThread(QThread):
         self.cleaning_up = False
         self.context = None
         self.socket = None
-        self.clients = {}  # identity -> client_id
-        self.pending_commands = {}  # client_id -> list of commands
+        self.clients = {}  # identity -> client_id  (only touched inside run())
+        self.pending_commands = {}  # client_id -> list of commands  (only touched inside run())
+
+        # Thread-safe outgoing queue: main thread enqueues, run() drains and sends
+        self._outgoing: _queue.Queue = _queue.Queue()
+        # Read-only snapshot for main thread (int assignment is GIL-atomic)
+        self._client_count = 0
 
         # Queue monitoring
         self.in_flight = {}  # client_id -> count of sent commands awaiting response
@@ -366,6 +372,7 @@ class ZMQHostThread(QThread):
 
         self.running = True
         while self.running:
+            self._drain_outgoing()
             try:
                 if self.socket.poll(self.poll_timeout_ms):
                     # ROUTER receives: [identity, empty, message]
@@ -401,6 +408,7 @@ class ZMQHostThread(QThread):
         if msg_type == 'REGISTER_DISP':
             self.clients[identity] = client_id
             self.in_flight[client_id] = 0  # Initialize in-flight counter for display clients
+            self._client_count = len(self.clients)
             log.info(f" Display client '{client_id}' registered")
             self.client_registered.emit(client_id, 0, 0)
 
@@ -412,6 +420,7 @@ class ZMQHostThread(QThread):
         elif msg_type == 'REGISTER':
             self.clients[identity] = client_id
             self.in_flight[client_id] = 0  # Initialize in-flight counter
+            self._client_count = len(self.clients)
             width = msg.get('width', 800)
             height = msg.get('height', 600)
             log.info(f" Client {client_id} registered (identity={identity})")
@@ -464,58 +473,86 @@ class ZMQHostThread(QThread):
 
         log.debug(f" sent={self.total_sent} recv={self.total_received} in_flight={total_in_flight} ({per_client})")
 
-    def send_command(self, client_id, cmd):
-        """Queue command for client."""
-        # Find identity for client_id
-        identity = None
-        for ident, cid in self.clients.items():
-            if cid == client_id:
-                identity = ident
-                break
+    # ------------------------------------------------------------------
+    # Public interface — safe to call from any thread; only enqueues.
+    # All actual socket work happens inside run() via _drain_outgoing().
+    # ------------------------------------------------------------------
 
-        if identity:
-            self._send_to_client(identity, cmd)
-        else:
-            # Client not connected yet - queue command
-            if client_id not in self.pending_commands:
-                self.pending_commands[client_id] = []
-            self.pending_commands[client_id].append(cmd)
+    def send_command(self, client_id, cmd):
+        """Queue a command for a specific client (thread-safe)."""
+        self._outgoing.put(('send', client_id, cmd))
 
     def send_to_all(self, cmd, type_filter=None):
+        """Queue a broadcast command (thread-safe).
+
+        type_filter: only send to clients whose identity contains this string.
         """
-        Send command to all connected clients.
-        type_filter: if specified, only send to clients whose ID starts with this string (e.g. "display" or 'client')
-        """
-        for identity in self.clients:
-            if type_filter is None or type_filter in identity.decode():
-                self._send_to_client(identity, cmd)
+        self._outgoing.put(('broadcast', type_filter, cmd))
 
     def remove_client(self, client_id):
-        """Remove a client from tracking (when killed)."""
-        # Find and remove from clients dict
-        identity_to_remove = None
-        for identity, cid in self.clients.items():
-            if cid == client_id:
-                identity_to_remove = identity
-                break
-        if identity_to_remove:
-            del self.clients[identity_to_remove]
-            log.info(f" Removed client {client_id} from ZMQ tracking")
-        # Clear pending commands
-        if client_id in self.pending_commands:
-            del self.pending_commands[client_id]
-        # Clear in-flight tracking
-        if client_id in self.in_flight:
-            del self.in_flight[client_id]
-
-        if self.cleaning_up and len(self.clients) == 0:
-            self.running = False
+        """Queue removal of a client from tracking (thread-safe)."""
+        self._outgoing.put(('remove', client_id))
 
     def stop(self):
-        """Stop server."""
-        # Send QUIT to render clients only (display clients get quit via _kill_display_clients)
-        self.send_to_all({'cmd': 'QUIT'}, type_filter='head_renderer')
-        self.cleaning_up = True
+        """Queue server stop — sends QUIT to render clients then shuts down (thread-safe)."""
+        self._outgoing.put(('stop',))
+
+    # ------------------------------------------------------------------
+    # Internal — only called from inside run()
+    # ------------------------------------------------------------------
+
+    def _drain_outgoing(self):
+        """Process all pending outgoing items from the queue (runs in ZMQ thread)."""
+        try:
+            while True:
+                item = self._outgoing.get_nowait()
+                action = item[0]
+
+                if action == 'send':
+                    client_id, cmd = item[1], item[2]
+                    identity = next(
+                        (i for i, cid in self.clients.items() if cid == client_id), None
+                    )
+                    if identity:
+                        self._send_to_client(identity, cmd)
+                    else:
+                        self.pending_commands.setdefault(client_id, []).append(cmd)
+
+                elif action == 'broadcast':
+                    type_filter, cmd = item[1], item[2]
+                    for identity in list(self.clients):
+                        if type_filter is None or type_filter in identity.decode():
+                            self._send_to_client(identity, cmd)
+
+                elif action == 'remove':
+                    client_id = item[1]
+                    identity_to_remove = next(
+                        (i for i, cid in self.clients.items() if cid == client_id), None
+                    )
+                    if identity_to_remove:
+                        del self.clients[identity_to_remove]
+                        log.info(f" Removed client {client_id} from ZMQ tracking")
+                    self.pending_commands.pop(client_id, None)
+                    self.in_flight.pop(client_id, None)
+                    self._client_count = len(self.clients)
+                    if self.cleaning_up and len(self.clients) == 0:
+                        self.running = False
+
+                elif action == 'stop':
+                    # Send QUIT to render clients only; display clients quit via _kill_display_clients
+                    for identity in list(self.clients):
+                        if 'head_renderer' in identity.decode():
+                            self._send_to_client(identity, {'cmd': 'QUIT'})
+                    self.cleaning_up = True
+                    if len(self.clients) == 0:
+                        self.running = False
+
+        except _queue.Empty:
+            pass
+        except Exception as e:
+            log.error(f" Error processing outgoing queue item: {e}")
+            log.error(f" Traceback:\n{traceback.format_exc()}")
+            # Thread continues — next iteration will drain remaining items
 
     def _cleanup(self):
         """Cleanup ZMQ."""
@@ -829,6 +866,8 @@ class MainWindow(QMainWindow):
         self.grid_layout.setSpacing(2)
         self.grid_widget.setLayout(self.grid_layout)
         self.viewports = []
+        # Display clients spawned in _on_port_bound after ZMQ confirms port
+        self.display_processes = []
 
         control_panel = self._create_control_panel()
 
@@ -838,9 +877,6 @@ class MainWindow(QMainWindow):
         # Start ZMQ server only (no clients yet)
         self.zmq_thread.start()
         log.info(" Ready - click Generate to spawn clients")
-
-        # Display clients spawned in _on_port_bound after ZMQ confirms port
-        self.display_processes = []
 
     def _spawn_display_clients(self):
         """Spawn display client processes based on config."""
@@ -1021,7 +1057,7 @@ class MainWindow(QMainWindow):
     def _on_client_registered(self, client_id, width, height):
         """Handle client registration."""
         log.info(f" Client {client_id} ready ({width}x{height})")
-        self.status_label.setText(f"Clients: {len(self.zmq_thread.clients)}/{self.num_clients+1}")
+        self.status_label.setText(f"Clients: {self.zmq_thread._client_count}/{self.num_clients + len(self.display_processes)}")
 
     def _on_image_received(self, client_id, img_bytes, shape, render_ms):
         """Handle received image."""
@@ -1096,7 +1132,7 @@ class MainWindow(QMainWindow):
         elif 'quit' in response:
             log.info(f" Client {client_id} acknowledged QUIT")
             self.zmq_thread.remove_client(client_id)
-            self.status_label.setText(f"Clients: {len(self.zmq_thread.clients)}/{self.num_clients}")
+            self.status_label.setText(f"Clients: {self.zmq_thread._client_count}/{self.num_clients + len(self.display_processes)}")
 
         elif 'error' in response:
             log.info(f" Client {client_id} error: {response['error']}")
@@ -1176,7 +1212,7 @@ class MainWindow(QMainWindow):
         status_layout = QVBoxLayout()
         status_group.setLayout(status_layout)
 
-        self.status_label = QLabel(f"Clients: 0/{self.num_clients}+1")
+        self.status_label = QLabel(f"Clients: 0/{self.num_clients + len(self.display_processes)}")
         status_layout.addWidget(self.status_label)
 
         self.timing_label = QLabel("Render: -- ms")
@@ -1326,12 +1362,12 @@ class MainWindow(QMainWindow):
         camera_group.setLayout(camera_layout)
 
         self.perspective_checkbox = QCheckBox("Perspective (uncheck for Ortho)")
-        self.perspective_checkbox.setChecked(True)
+        self.perspective_checkbox.setChecked(False)
         self.perspective_checkbox.stateChanged.connect(self._on_perspective_changed)
         camera_layout.addWidget(self.perspective_checkbox)
 
         self.sync_scale_checkbox = QCheckBox("Synchronize scale")
-        self.sync_scale_checkbox.setChecked(False)
+        self.sync_scale_checkbox.setChecked(True)
         camera_layout.addWidget(self.sync_scale_checkbox)
 
         tab2_layout.addWidget(camera_group)
@@ -1869,18 +1905,19 @@ class MainWindow(QMainWindow):
             self.array_slider.setValue(0)
 
         # Wait for clients to connect
-        if len(self.zmq_thread.clients) < num_heads:
-            log.info(f" Waiting for {num_heads} clients to connect...")
+        expected_clients = num_heads + len(self.display_processes)
+        if self.zmq_thread._client_count < expected_clients:
+            log.info(f" Waiting for {expected_clients} clients to connect ({num_heads} renderers + {len(self.display_processes)} displays)...")
             for i in range(6000):  # Wait up to 10 minutes
                 QApplication.processEvents()
                 time.sleep(0.1)
-                if len(self.zmq_thread.clients) >= num_heads:
+                if self.zmq_thread._client_count >= expected_clients:
                     break
                 if self.zmq_thread.cleaning_up:
                     break
                 if i % 100 == 99:
-                    log.info(f" Still waiting... {len(self.zmq_thread.clients)}/{num_heads} clients connected")
-            log.info(f" {len(self.zmq_thread.clients)} clients connected")
+                    log.info(f" Still waiting... {self.zmq_thread._client_count}/{expected_clients} clients connected")
+            log.info(f" {self.zmq_thread._client_count} clients connected")
 
         # Load frames into renderers
         self._load_norm_frames()
@@ -1996,8 +2033,8 @@ class MainWindow(QMainWindow):
                 'path': str(relative_path)
             })
 
-        # Force render after loading
-        self._render_all()
+        # Render is triggered in _on_response_received once each client
+        # confirms frame_count — that path also syncs all UI settings first.
 
     def _on_color_mode_changed(self):
         """Handle color mode change - rebuild all projections."""

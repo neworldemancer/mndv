@@ -39,7 +39,7 @@ Point cloud visualizer for n-dimensional scatter plot/vector field data using Py
 without explicit dimensionality reduction - by observing data in native dimension - through a set of 
 (2+rest)-D projections of original data.
 
-**Current Version:** v3.7.2 (Feb 2026)
+**Current Version:** v3.7.3 (Feb 2026)
 
 ## Data Format
 
@@ -261,7 +261,7 @@ Usage:
 ## File Structure
 
 ```
-# v3.7.2 - Main Application
+# v3.7.3 - Main Application
 mndv.py                     # Qt host + ZMQ server + data management
 mndv_data.py                # Data management module (pure functions)
 mndv_constants.py           # Centralized constants and slider configs (SliderConfig)
@@ -274,6 +274,8 @@ mndv_cli_starter.sh         # Helper script to launch WSL clients
 mndv_config.yml             # Host configuration (timing, defaults)
 m.bat                       # Quick launch (Windows cmd, activates conda)
 m.sh                        # Quick launch (Git Bash, activates conda)
+user_conda_path.bat         # (gitignored) Machine-local conda path for m.bat
+user_conda_path.sh          # (gitignored) Machine-local conda path for m.sh
 
 # Dataset Generation
 generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN)
@@ -343,10 +345,22 @@ temp/                    # Transient data (custom data frames)
 - Display clients are spawned in `_on_port_bound` callback (not in `__init__`) to ensure they connect to the confirmed port
 
 **Auto FPS animation mode:**
-- Checkbox next to Auto Play; when checked it disables FPS slider 
+- Checkbox next to Auto Play; when checked it disables FPS slider
 - Buffers incoming images, updates all viewports simultaneously when last arrives
 - Triggers next frame immediately on completion (maximum throughput)
 - Graceful flush of buffered images when toggling off
+
+**ZMQ thread safety (v3.7.3):**
+- `ZMQHostThread` public methods (`send_command`, `send_to_all`, `remove_client`, `stop`)
+  only enqueue to a `queue.Queue`; no socket access from the main thread
+- `_drain_outgoing()` runs at the top of every `run()` loop iteration and performs
+  all actual sends
+- `_client_count: int` (GIL-atomic) replaces cross-thread reads of `clients` dict
+- Client count denominator = `num_heads + len(display_processes)` everywhere
+
+**First-render correctness (v3.7.3):**
+- `_render_all()` removed from `_load_norm_frames()`; render triggered only after
+  settings are synced in `_on_response_received` (frame_count response path)
 
 ## Development History
 
@@ -357,3 +371,6 @@ temp/                    # Transient data (custom data frames)
 - **v3.7**: Nd visualization via datatour, color/norm modes, data I/O, UI tabs
 - **v3.7.1**: Improved UX, better dataset structure, sample datasets generation
 - **v3.7.2**: Code modularization (constants, utils, widgets, cli_utils), common zoom, display client port fix
+- **v3.7.3**: ZMQ thread-safety (queue-based send), client count denominator fix,
+  first-render settings fixed (removed premature render before sync), orthographic
+  default, sync-scale-on default, machine-local conda path override files

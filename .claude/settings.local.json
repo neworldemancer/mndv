@@ -40,7 +40,8 @@
       "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_cli_utils''\")",
       "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv; print\\(\"\"mndv OK\"\"\\)''\")",
       "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv''\")",
-      "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_cli''\")"
+      "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_cli''\")",
+      "Bash(ls:*)"
     ]
   },
   "outputStyle": "default"
