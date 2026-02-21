@@ -34,7 +34,7 @@ from mndv_data import (create_nd_data, save_dataset_nd, save_dataset_samples,
                        save_frames_info, load_frames_info, get_next_frames_id,
                        find_matching_frames_id, load_dataset_nd,
                        get_available_norms, normalize_nd_data,
-                       project_to_frames, save_frames)
+                       project_to_frames, save_frames, charge_color_scale)
 
 # =============================================================================
 # Logging Setup
@@ -417,6 +417,12 @@ def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
         head_data = data['heads'][head_idx]
         x_nd = head_data['points']
         f_nd = head_data.get('fields')
+        q_nd = head_data.get('charges', {})
+
+        colors_dict_h = colors.copy()
+        for q_name, q_arr in q_nd.items():
+            cols = charge_color_scale(q_arr)
+            colors_dict_h[q_name] = cols
 
 
         for norm_mode in norm_modes:
@@ -424,7 +430,7 @@ def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
             x_norm, f_norm = normalize_nd_data(x_nd, f_nd, norm_mode)
 
             # Project to frames
-            frames = project_to_frames(x_norm, f_norm, n_rot, n_steps, colors)
+            frames = project_to_frames(x_norm, f_norm, n_rot, n_steps, colors_dict_h)
 
             # Save frames
             frame_path = get_frame_filepath(ds_dir, frames_id, head_idx, norm_mode)
@@ -650,7 +656,7 @@ def convert_murs_to_mndv(interm_state_fn: str | Path,
         "sample_idx": sample_global.astype(int).tolist(),
     }
 
-    nd_data = create_nd_data(points_hsc=points_hsc, fields_hsc=None, labels=labels, charges_hs=charges_hs)
+    nd_data = create_nd_data(points_hsc=points_hsc, fields_hsc=fields_hsc, labels=labels, charges_hs=charges_hs)
 
     tgt_dir = Path(__file__).parent/'datasets'/(interm_state_fn.parent.stem)
 

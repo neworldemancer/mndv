@@ -385,6 +385,12 @@ def get_available_color_modes(data):
     modes = list(data.get('colors', {}).keys())
     if 'z_depth' not in modes:  # compatibility with both nd-data and frames
         modes.append('z_depth')
+
+    heads = data['heads']
+    head_data = heads[0] if len(heads)>0 else {}
+    q_nd = head_data.get('charges', {})
+    charge_names = list(q_nd.keys())
+    modes.extend(charge_names)
     return modes
 
 
