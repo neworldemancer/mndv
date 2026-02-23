@@ -1,0 +1,97 @@
+# ZMQ Protocol Reference
+
+## Naming Convention
+
+- **Commands** (host → client): UPPERCASE
+- **Responses** (client → host): lowercase
+
+## Commands: Host → Render Clients (`head_renderer-*`)
+
+| Command | Parameters | Description |
+|---------|------------|-------------|
+| `LOAD_FRAMES_FILE` | `path` (str, relative to script) | Load frames from pickle file |
+| `SET_FRAME_INDEX` | `index` (int) | Select which frame to display |
+| `SET_CAMERA` | `distance`, `azimuth`, `elevation`, `center` | Set camera pose (supports pan) |
+| `SET_PROJECTION` | `orthographic` (bool) | Toggle perspective/orthographic |
+| `SET_BACKGROUND` | `r`, `g`, `b` (float 0-1) | Set background color |
+| `SET_POINT_SIZE` | `size` (float) | Set point size (UI value ÷ 15) |
+| `SET_COLOR_MODE` | `color_mode` (str) | Switch active color mode |
+| `SET_POINT_MASK` | `indices` (base64 int32 bytes, or null) | Restrict visible points by index array |
+| `SET_SHOW_FIELD` | `show` (bool) | Toggle vector field display |
+| `SET_FIELD_SCALE` | `scale` (float) | Set field vector line length |
+| `SET_FIELD_COLOR` | `color` (float 0-1, grayscale) | Set field vector line color |
+| `SET_FIELD_LINE_WIDTH` | `width` (float) | Set field vector line width |
+| `SET_RENDERING` | `msaa`, `aa`, `ao`, `shadows`, `post` | Configure rendering quality options |
+| `QUERY_POINT` | `x`, `y` (int, pixel coords) | Query point index at location via ID map |
+| `RESIZE` | `width`, `height` (int) | Resize render buffer |
+| `RENDER` | — | Request rendered image |
+| `PING` | — | Health check |
+| `QUIT` | — | Shutdown client |
+
+## Commands: Host → Display Clients (`display-*`)
+
+| Command | Parameters | Description |
+|---------|------------|-------------|
+| `LOAD_SAMPLES` | `samples_file`, `data_dir`, `labels` | Load samples file for inspection |
+| `CLEAR_SAMPLES` | — | Clear loaded samples |
+| `POINT_QUERY` | `point_id`, `head` | Show sample at given original point index |
+| `QUIT` | — | Shutdown client |
+
+## Responses: Render Client → Host
+
+| Field | Type | Context |
+|-------|------|---------|
+| `ok` | bool | All commands |
+| `image_bytes` | hex str | RENDER response |
+| `shape` | [h, w, c] | RENDER response |
+| `render_ms` | float | RENDER response |
+| `frame_count` | int | LOAD_FRAMES_FILE response |
+| `point_index` | int (-1 = background) | QUERY_POINT response |
+| `query_x`, `query_y` | int | QUERY_POINT response (echo) |
+
+## Registration Messages: Client → Host
+
+| Type | Fields | Direction |
+|------|--------|-----------|
+| `REGISTER` | `client_id` (int), `width`, `height` | Render client → host |
+| `REGISTER_DISP` | `client_id` (str: `"display-{name}"`) | Display client → host |
+
+## Point Mask Encoding (`SET_POINT_MASK`)
+
+```python
+# Host encodes:
+indices = np.where(visible_mask)[0].astype(np.int32)
+encoded = base64.b64encode(indices.tobytes()).decode()
+cmd = {'cmd': 'SET_POINT_MASK', 'indices': encoded}
+# or {'indices': None} to show all points
+
+# Client decodes:
+buf = base64.b64decode(raw)
+indices = np.frombuffer(buf, dtype=np.int32)
+```
+
+**Important:** `QUERY_POINT` always returns the **original** point index (index into the full
+unmasked dataset), not an index within the masked subset. This is because the ID map is rendered
+using the original point indices encoded into RGB values.
+
+## Point Index Encoding (ID Map Render)
+
+```
+index = R + G*256 + B*65536   (24-bit, supports up to 16M points)
+```
+
+ID map rendering temporarily disables AA/MSAA/post-processing for accurate pixel lookup.
+
+## Limitations
+
+- **No transparency/alpha** — Point clouds use RGB only (RGBA requires C++ shader extension)
+- **Uniform point size** — All points share the same size (same reason)
+
+## Known Issues / Workarounds
+
+1. **Open3D OffscreenRenderer deletion crashes** — Old renderers stashed instead of deleted
+   (small memory leak, acceptable for infrequent resizes)
+2. **Render-in-flight gating** — Max one RENDER per viewport in flight at a time to prevent
+   queue overflow; other commands flow freely
+3. **Line width too thin in orthographic mode** — Scale line width ~5x for orthographic
+   (lines appear much thinner without perspective foreshortening)

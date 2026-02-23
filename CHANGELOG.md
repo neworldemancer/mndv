@@ -6,11 +6,26 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.3  | 2026-02-23 | ZMQ thread-safety, client ID fix, first-render fix |
 | v3.7.2  | 2026-02-14 | Code modularization, common zoom, bug fixes |
 | v3.7.1  | 2026-02-11 | Structured datasets, display clients, improved UX |
 | v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
 | v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
 | v3.6.0  | 2026-01-20 | ZMQ client-server architecture |
+
+---
+
+## [v3.7.3] - 2026-02-23
+
+### Fixed
+- **ZMQ thread-safety** — all socket operations go through a `queue.Queue`; `send_command`/`send_to_all` only enqueue, `_drain_outgoing` does all sends in the ZMQ thread
+- **ZMQ client ID management** — added `_id_to_identity` reverse dict (O(1) lookup); fixed `image_received`/`response_received` signal types to `pyqtSignal(object, ...)`; added explicit `isinstance(client_id, int)` guards in host handlers; display client now sends full `"display-image"` identity as `client_id`
+- **Client count denominator** — correctly includes display processes everywhere
+- **First-render correctness** — removed premature `_render_all()` from `_load_norm_frames()`; render triggered only after settings sync
+
+### Changed
+- **UI defaults** — orthographic projection on by default; sync-scale on by default
+- **Machine-local conda path override** — `m.bat`/`m.sh` check for `user_conda_path.bat`/`user_conda_path.sh`
 
 ---
 

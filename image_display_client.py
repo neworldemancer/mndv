@@ -140,7 +140,7 @@ class ZMQDisplayClient(QThread):
 
     def _send(self, msg_dict):
         """Send message to server."""
-        msg_dict['client_id'] = self.client_name
+        msg_dict['client_id'] = self.client_id  # full "display-{name}" form
 
         if self.socket:
             try:
@@ -377,7 +377,7 @@ class ImageDisplayClient(QWidget):
         original_point_id_str = str(original_point_id) if original_point_id is not None else "N/A"
         self.point_id_label.setText(f"Point ID: {point_id},"
                                     f" original ID: {original_point_id_str}")
-        self.head_label.setText(f"Head: {head}" + (f" (client {client_id})" if client_id >= 0 else ""))
+        self.head_label.setText(f"Head: {head}" + (f" (client {client_id})" if client_id != -1 else ""))
 
         # Update labels
         if self.labels_data and point_id >= 0:

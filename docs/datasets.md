@@ -1,0 +1,108 @@
+# Dataset Generator
+
+See also: `datasets_config.yml` for configuration, `docs/data_format.md` for data structures.
+
+## Usage
+
+```bash
+# Generate all datasets with default config
+C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe generate_datasets.py
+
+# Use custom config
+... generate_datasets.py --config my_config.yml
+
+# Force regenerate all files (ignore existing)
+... generate_datasets.py --force
+```
+
+## Two-Environment Architecture
+
+- **`generate_datasets.py`** — runs in `mursvis_3.12` (no PyTorch)
+  - Handles PCA and UMAP projections directly
+  - For FCN/CNN: calls `run_torch.bat` to run in a separate PyTorch environment
+
+- **`generate_datasets_torch.py`** — runs in `mursvis_3.14` (PyTorch)
+  - Called via `run_torch.bat`
+  - Accepts input pickle, outputs embeddings pickle
+
+## Skip Logic
+
+1. **Output files**: If `datasets/{name}/nd.pkl` exists, that combination is skipped
+   (use `--force` to override)
+2. **Neural weights**: If `models/fcn_base_mnist.pt` exists, training is skipped
+   (delete the file to retrain)
+3. **Frame files**: If `frames_info.pkl` already has matching n_rot/n_steps, frame
+   generation is skipped
+
+## Output Structure
+
+```
+datasets/{dataset}z_{model}/      # e.g., mnistz_pca10/
+  ├── nd.pkl                      # Nd data (points, fields, colors, labels)
+  ├── samples.pkl                 # Sample images for display client
+  ├── frames_info.pkl             # frames_id -> {n_rot, n_steps, n_heads}
+  └── frames_00001/
+      ├── h000_center.pkl
+      └── h000_cube.pkl
+
+models/
+  fcn_{name}_{dataset}.pt         # e.g., fcn_base_mnist.pt
+  cnn_{name}_{dataset}.pt
+```
+
+## Example Datasets
+
+| Name | Description |
+|------|-------------|
+| `mnistz_pca10` | MNIST with PCA to 10D |
+| `mnistz_umap10` | MNIST with UMAP to 10D |
+| `mnistz_fcn10` | MNIST with FCN embedding to 10D |
+| `mnistz_cnn10` | MNIST with CNN embedding to 10D |
+| `fmnistz_pca10` | Fashion-MNIST with PCA to 10D |
+
+## Configuration Examples
+
+**Add a new dataset** (`datasets_config.yml`):
+```yaml
+datasets:
+  cifar10:
+    enabled: true
+    openml_name: "CIFAR_10"
+    label_name: "class"
+    image_size: 32
+```
+
+**Add a model variant:**
+```yaml
+models:
+  fcn20:
+    enabled: true
+    type: "fcn"
+    name: "deep"
+    n_components: 20
+    hidden: [2000, 200, 20]
+    activation: "gelu"
+    epochs: 15
+    batch_size: 128
+```
+
+**Configure frame generation:**
+```yaml
+generate_frames: true
+frames:
+  n_rot: 10       # Number of rotation axes
+  n_steps: 180    # Steps per rotation (total frames = n_rot * n_steps)
+```
+
+## Samples File Format
+
+```python
+{
+    'dataset': 'mnist',
+    'indices': array([...]),        # Indices into original dataset (N,)
+    'images': array([...]),         # Original images (N, 28, 28)
+    'images_zoomed': array([...]),  # Zoomed images (N, 28, 28)
+    'n_samples': 10000,
+    'image_size': 28,
+}
+```
