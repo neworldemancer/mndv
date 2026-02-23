@@ -373,6 +373,75 @@ def save_frames(file_path, frames):
         pickle.dump(frames, f)
 
 
+def build_frames(ds_dir, data, n_rot, n_steps, frames_id, force=False, log_fn=None):
+    """Build frame projection files for a dataset.
+
+    Generates one pickle per (head, norm_mode) combination inside
+    frames_{frames_id:05d}/.  Skips individual files that already exist
+    unless force=True.  Updates frames_info.pkl on completion.
+
+    Args:
+        ds_dir: Dataset directory path (Path or str)
+        data: Loaded nd data dict (from load_dataset_nd / create_nd_data)
+        n_rot: Number of rotation axes
+        n_steps: Frames per rotation
+        frames_id: Integer ID for the frames subdirectory
+        force: If True, overwrite existing frame files
+        log_fn: Callable(str) for progress messages; uses print if None
+
+    Returns:
+        frames_id (same value passed in)
+    """
+    if log_fn is None:
+        log_fn = print
+
+    ds_dir = Path(ds_dir)
+    num_heads = data['n_heads']
+    heads = data['heads']
+    colors_dict = data.get('colors', {})
+    all_norms = get_available_norms()
+    num_frames = n_rot * n_steps
+
+    log_fn(f"Building frames #{frames_id}: {n_rot}x{n_steps}={num_frames} frames, "
+           f"{num_heads} heads, norms={all_norms}")
+
+    ensure_frames_subdir(ds_dir, frames_id)
+
+    for head_idx, head_data in enumerate(heads):
+        log_fn(f"  head {head_idx}...")
+
+        x_nd = head_data['points']
+        f_nd = head_data.get('fields')
+
+        # Base colors + per-head charge color modes
+        colors_dict_h = colors_dict.copy()
+        for q_name, q_arr in head_data.get('charges', {}).items():
+            colors_dict_h[q_name] = charge_color_scale(q_arr)
+
+        for norm_mode in all_norms:
+            frame_path = get_frame_filepath(ds_dir, frames_id, head_idx, norm_mode)
+
+            if frame_path.is_file() and not force:
+                log_fn(f"  Skipping existing: h{head_idx:03d}_{norm_mode}.pkl")
+                continue
+
+            x_nd_norm, f_nd_norm = normalize_nd_data(x_nd, f_nd, norm_mode)
+            log_fn(f"  Projecting h{head_idx} norm={norm_mode}...")
+            frames = project_to_frames(x_nd_norm, f_nd_norm, n_rot, n_steps, colors_dict_h)
+            save_frames(frame_path, frames)
+            log_fn(f"  Saved h{head_idx:03d}_{norm_mode}.pkl")
+
+    # Update frames_info
+    frames_info = load_frames_info(ds_dir)
+    frames_info[frames_id] = {'n_rot': n_rot, 'n_steps': n_steps, 'n_heads': num_heads}
+    save_frames_info(ds_dir, frames_info)
+
+    log_fn(f"Done: {len(all_norms)} norms x {num_heads} heads = "
+           f"{len(all_norms) * num_heads} files in frames_{frames_id:05d}/")
+
+    return frames_id
+
+
 def get_available_color_modes(data):
     """Get list of available color modes from data file.
 

@@ -28,7 +28,7 @@
       "mcp__plugin_serena_serena__think_about_collected_information",
       "mcp__plugin_serena_serena__create_text_file",
       "Bash(D:/development/miniforge3/envs/mursvis_3.12/python.exe:*)",
-      "Bash(d:developmentanaconda3envsmursvis_3.12python.exe -m py_compile:*)",
+      "Bash(C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe -m py_compile:*)",
       "Bash(cmd.exe /c \"d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -m py_compile D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_constants.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_widgets.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_utils.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_cli_utils.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv.py D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_cli.py && echo Syntax check passed!\")",
       "Bash(cmd.exe /c \"d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -m py_compile D:\\\\development\\\\Transformer_MSU_scripts\\\\mndv_constants.py && echo mndv_constants.py OK\")",
       "Bash(cmd.exe /c \"d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c \"\"import mndv_constants; print\\(''mndv_constants OK''\\)\"\"\")",
@@ -41,7 +41,11 @@
       "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv; print\\(\"\"mndv OK\"\"\\)''\")",
       "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv''\")",
       "Bash(powershell.exe -Command \"Set-Location D:\\\\development\\\\Transformer_MSU_scripts; d:\\\\development\\\\anaconda3\\\\envs\\\\mursvis_3.12\\\\python.exe -c ''import mndv_cli''\")",
-      "Bash(ls:*)"
+      "Bash(ls:*)",
+      "Bash(d:developmentminiforge3condabinconda.bat run -n mursvis_3.12 python -c \"import ast; ast.parse\\(open\\(''C:/Users/Mykhailo/dev/mndv/mndv.py''\\).read\\(\\)\\); print\\(''mndv.py OK''\\)\")",
+      "Bash(d:developmentminiforge3condabinconda.bat run -n mursvis_3.12 python -c \"import ast; ast.parse\\(open\\(''C:/Users/Mykhailo/dev/mndv/mndv_zmq.py''\\).read\\(\\)\\); print\\(''mndv_zmq.py OK''\\)\")",
+      "Bash(cmd.exe /c \"d:\\\\development\\\\miniforge3\\\\condabin\\\\conda.bat run -n mursvis_3.12 python -c \"\"import ast; ast.parse\\(open\\(''C:/Users/Mykhailo/dev/mndv/mndv.py''\\).read\\(\\)\\); print\\(''mndv.py OK''\\)\"\"\")",
+      "Bash(cmd.exe /c \"d:\\\\development\\\\miniforge3\\\\condabin\\\\conda.bat run -n mursvis_3.12 python -c \"\"import ast; ast.parse\\(open\\(''C:/Users/Mykhailo/dev/mndv/mndv_zmq.py''\\).read\\(\\)\\); print\\(''mndv_zmq.py OK''\\)\"\"\")"
     ]
   },
   "outputStyle": "default"

@@ -30,11 +30,8 @@ from sklearn.datasets import fetch_openml
 from sklearn.decomposition import PCA
 
 from mndv_data import (create_nd_data, save_dataset_nd, save_dataset_samples,
-                       ensure_dataset_dir, ensure_frames_subdir, get_frame_filepath,
-                       save_frames_info, load_frames_info, get_next_frames_id,
-                       find_matching_frames_id, load_dataset_nd,
-                       get_available_norms, normalize_nd_data,
-                       project_to_frames, save_frames, charge_color_scale)
+                       ensure_dataset_dir, load_frames_info, get_next_frames_id,
+                       find_matching_frames_id, load_dataset_nd, build_frames)
 
 # =============================================================================
 # Logging Setup
@@ -390,12 +387,7 @@ def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
     log(f"  Loading nd.pkl for frame generation...")
     data = load_dataset_nd(ds_dir)
 
-    n_heads = data['n_heads']
-    colors = data['colors']
-
-    #
-
-    # Allocate new frames_id
+    # Allocate frames_id
     if existing_id and force:
         frames_id = existing_id
         log(f"  Regenerating frames_{frames_id:05d} (n_rot={n_rot}, n_steps={n_steps})")
@@ -403,51 +395,9 @@ def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
         frames_id = get_next_frames_id(frames_info)
         log(f"  Creating frames_{frames_id:05d} (n_rot={n_rot}, n_steps={n_steps})")
 
-    # Create frames subdirectory
-    frames_subdir = ensure_frames_subdir(ds_dir, frames_id)
-
-    # Get available normalizations
-    norm_modes = get_available_norms()
-    total_frames = n_rot * n_steps
-
-    log(f"  Generating {total_frames} frames per norm mode...")
     t0 = time.time()
-
-    for head_idx in range(n_heads):
-        head_data = data['heads'][head_idx]
-        x_nd = head_data['points']
-        f_nd = head_data.get('fields')
-        q_nd = head_data.get('charges', {})
-
-        colors_dict_h = colors.copy()
-        for q_name, q_arr in q_nd.items():
-            cols = charge_color_scale(q_arr)
-            colors_dict_h[q_name] = cols
-
-
-        for norm_mode in norm_modes:
-            # Normalize data
-            x_norm, f_norm = normalize_nd_data(x_nd, f_nd, norm_mode)
-
-            # Project to frames
-            frames = project_to_frames(x_norm, f_norm, n_rot, n_steps, colors_dict_h)
-
-            # Save frames
-            frame_path = get_frame_filepath(ds_dir, frames_id, head_idx, norm_mode)
-            save_frames(frame_path, frames)
-
-            log(f"    h{head_idx}/{norm_mode}: {len(frames)} frames -> {frame_path.name}")
-
-    # Update frames_info
-    frames_info[frames_id] = {
-        'n_rot': n_rot,
-        'n_steps': n_steps,
-        'n_heads': n_heads,
-    }
-    save_frames_info(ds_dir, frames_info)
-
-    gen_time = time.time() - t0
-    log(f"  Frame generation complete ({format_time(gen_time)})")
+    build_frames(ds_dir, data, n_rot, n_steps, frames_id, force=force, log_fn=log)
+    log(f"  Frame generation complete ({format_time(time.time() - t0)})")
 
     return frames_id
 
