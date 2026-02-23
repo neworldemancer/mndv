@@ -93,7 +93,7 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 
 | File | Status |
 |------|--------|
-| `tasks/todo_label_mask_filter.md` | Open — Filter tab with per-label checkboxes |
+| `tasks/completed/completed_20260223_label_mask_filter.md` | Done — Filter tab with per-label checkboxes |
 | `tasks/todo_3.7.2_release.md` | Partially open — Mac testing + pip packaging |
 | `tasks/lessons.md` | Accumulated lessons from corrections |
 | `tasks/completed/` | Archived completed todos |

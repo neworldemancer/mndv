@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget,
                              QLineEdit, QFileDialog, QSizePolicy, QDialog,
                              QListWidget, QListWidgetItem, QDialogButtonBox,
-                             QSpinBox, QFormLayout, QFrame)
+                             QSpinBox, QFormLayout, QFrame, QScrollArea)
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QPixmap, QImage, QIntValidator, QIcon
 
@@ -542,6 +542,10 @@ class MainWindow(QMainWindow):
         self.loaded_data = None  # Stores loaded Nd data for rebuild
         self.current_data_path = None  # Path to current data file (legacy)
 
+        # Label filter state (Filter tab)
+        self._label_filter: dict = {}       # label_name -> set of visible int values
+        self._label_checkboxes: dict = {}   # label_name -> {value: QCheckBox}
+
         # Dataset structure (v3.7+)
         self.current_ds_dir = None  # Current dataset directory
         self.current_frames_id = None  # Current frames_id for loaded frames
@@ -898,6 +902,9 @@ class MainWindow(QMainWindow):
         # Rendering settings
         self.zmq_thread.send_command(client_id, self._build_rendering_cmd())
 
+        # Point mask
+        self.zmq_thread.send_command(client_id, self._build_point_mask_cmd())
+
     def _build_rendering_cmd(self):
         """Build SET_RENDERING command from current UI state."""
         msaa_text = self.msaa_combo.currentText()
@@ -913,6 +920,108 @@ class MainWindow(QMainWindow):
             'shadowing': self.shadow_checkbox.isChecked(),
             'shadow_type': self.shadow_type_combo.currentText()
         }
+
+    # =========================================================================
+    # Label Filter (tab 4)
+    # =========================================================================
+
+    def _rebuild_filter_tab(self):
+        """Rebuild Filter tab contents from current loaded_data labels."""
+        # Clear existing widgets
+        while self._filter_layout.count():
+            item = self._filter_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        self._label_checkboxes = {}
+
+        labels = (self.loaded_data or {}).get('labels', {})
+        if not labels:
+            self._filter_layout.addWidget(QLabel("No labels in this dataset."))
+            self._filter_layout.addStretch()
+            return
+
+        for lname, label_arr in labels.items():
+            arr = label_arr.tolist() if hasattr(label_arr, 'tolist') else label_arr
+            unique_vals = sorted(set(arr))
+            group = QGroupBox(lname)
+            group_layout = QVBoxLayout()
+            group.setLayout(group_layout)
+
+            btn_row = QHBoxLayout()
+            all_btn = QPushButton("All")
+            none_btn = QPushButton("None")
+            btn_row.addWidget(all_btn)
+            btn_row.addWidget(none_btn)
+            group_layout.addLayout(btn_row)
+
+            checkboxes = {}
+            for val in unique_vals:
+                cb = QCheckBox(str(val))
+                cb.setChecked(True)
+                cb.stateChanged.connect(self._on_filter_changed)
+                group_layout.addWidget(cb)
+                checkboxes[val] = cb
+
+            self._label_checkboxes[lname] = checkboxes
+            all_btn.clicked.connect(lambda _checked, cbs=checkboxes: self._set_all_checkboxes(cbs, True))
+            none_btn.clicked.connect(lambda _checked, cbs=checkboxes: self._set_all_checkboxes(cbs, False))
+            self._filter_layout.addWidget(group)
+
+        self._filter_layout.addStretch()
+
+    def _on_show_all_clicked(self):
+        """Reset all label filters — show every point."""
+        for checkboxes in self._label_checkboxes.values():
+            for cb in checkboxes.values():
+                cb.blockSignals(True)
+                cb.setChecked(True)
+                cb.blockSignals(False)
+        self._label_filter = {}
+        self._send_point_mask()
+        self._render_all()
+
+    def _set_all_checkboxes(self, checkboxes, checked):
+        """Bulk check/uncheck a group of checkboxes then apply filter."""
+        for cb in checkboxes.values():
+            cb.blockSignals(True)
+            cb.setChecked(checked)
+            cb.blockSignals(False)
+        self._on_filter_changed()
+
+    def _on_filter_changed(self):
+        """Handle any label checkbox change — recompute mask and broadcast."""
+        new_filter = {}
+        for lname, checkboxes in self._label_checkboxes.items():
+            checked_vals = {val for val, cb in checkboxes.items() if cb.isChecked()}
+            all_vals = set(checkboxes.keys())
+            # Empty or full selection = no constraint (empty = reset, avoids blank screen)
+            if checked_vals and checked_vals != all_vals:
+                new_filter[lname] = checked_vals
+        self._label_filter = new_filter
+        self._send_point_mask()
+        self._render_all()
+
+    def _compute_point_mask(self):
+        """Compute int32 index array of visible points, or None if all visible."""
+        labels = (self.loaded_data or {}).get('labels') or {}
+        if not labels or not self._label_filter:
+            return None
+        n = len(next(iter(labels.values())))
+        visible = np.ones(n, dtype=bool)
+        for lname, label_arr in labels.items():
+            if lname in self._label_filter:
+                visible &= np.isin(label_arr, list(self._label_filter[lname]))
+        return None if visible.all() else np.where(visible)[0].astype(np.int32)
+
+    def _build_point_mask_cmd(self):
+        """Build SET_POINT_MASK command dict from current filter state."""
+        mask = self._compute_point_mask()
+        payload = mask.tobytes().hex() if mask is not None else None
+        return {'cmd': 'SET_POINT_MASK', 'indices': payload}
+
+    def _send_point_mask(self):
+        """Broadcast current point mask to all render clients."""
+        self._broadcast_to_renderers(self._build_point_mask_cmd())
 
     def _create_control_panel(self):
         """Create control panel with tabs."""
@@ -1247,6 +1356,27 @@ class MainWindow(QMainWindow):
 
         tabs.addTab(tab3, "Data")
 
+        # === TAB 4: Filter ===
+        tab4 = QWidget()
+        tab4_layout = QVBoxLayout()
+        tab4.setLayout(tab4_layout)
+
+        show_all_btn = QPushButton("Show All")
+        show_all_btn.clicked.connect(self._on_show_all_clicked)
+        tab4_layout.addWidget(show_all_btn)
+
+        self._filter_scroll = QScrollArea()
+        self._filter_scroll.setWidgetResizable(True)
+        self._filter_content = QWidget()
+        self._filter_layout = QVBoxLayout()
+        self._filter_layout.addWidget(QLabel("Load a dataset to filter by labels."))
+        self._filter_layout.addStretch()
+        self._filter_content.setLayout(self._filter_layout)
+        self._filter_scroll.setWidget(self._filter_content)
+        tab4_layout.addWidget(self._filter_scroll)
+
+        tabs.addTab(tab4, "Filter")
+
         return panel
 
     def _unpack_colors(self, c):
@@ -1560,6 +1690,11 @@ class MainWindow(QMainWindow):
         self.loaded_data = data
         self.current_ds_dir = ds_dir
         self.frames_info = nd_data.load_frames_info(ds_dir)
+
+        # Reset label filter and rebuild Filter tab
+        self._label_filter = {}
+        self._rebuild_filter_tab()
+        self._send_point_mask()  # Send null mask to clear any previous mask on clients
 
         # Load frames_info and show selection dialog (even if no frames yet)
         dialog = DatasetDialog(ds_dir, self.frames_info, self)

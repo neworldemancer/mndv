@@ -82,6 +82,9 @@ class Open3DRenderClient:
         self.field_line_width = 0.5  # Width of field lines
         self.field_line_set = None  # LineSet geometry for field
 
+        # Point mask (set by SET_POINT_MASK, applied in set_points)
+        self._point_mask: Optional[np.ndarray] = None
+
         # Rendering settings (View options)
         self.msaa_samples = 1
         self.antialiasing = False
@@ -197,10 +200,10 @@ class Open3DRenderClient:
 
         # Set projection mode
         aspect = self.width / self.height if self.height > 0 else 1.0
+        near = self.camera_distance * 0.001
+        far = 100_000.0
         if self.is_perspective:
             fov = 60.0  # Field of view in degrees
-            near = 0.1
-            far = 1000.0
             self.scene.camera.set_projection(fov, aspect, near, far,
                                               o3d.visualization.rendering.Camera.FovType.Vertical)
         else:
@@ -210,7 +213,7 @@ class Open3DRenderClient:
                 o3d.visualization.rendering.Camera.Projection.Ortho,
                 -ortho_scale * aspect, ortho_scale * aspect,
                 -ortho_scale, ortho_scale,
-                0.1, 1000.0)
+                near, far)
 
         self._dirty.clear('camera')
 
@@ -275,6 +278,15 @@ class Open3DRenderClient:
         if self.scene is None:
             return False
 
+        # Apply point mask (subset to visible indices)
+        m = self._point_mask
+        if m is not None:
+            xyz = xyz[m]
+            if colors is not None:
+                colors = {k: v[m] for k, v in colors.items()} if isinstance(colors, dict) else colors[m]
+            if field is not None:
+                field = field[m]
+
         try:
             if self.cloud is not None:
                 self.scene.remove_geometry("cloud")
@@ -300,8 +312,6 @@ class Open3DRenderClient:
 
             self.scene.add_geometry("cloud", self.cloud, self.material)
 
-            bbox = self.cloud.get_axis_aligned_bounding_box()
-            self.camera_center = np.array(bbox.get_center())
             self._update_camera()
 
             return True
@@ -466,11 +476,16 @@ class Open3DRenderClient:
         if n_points == 0:
             return -1
 
+        # When mask is active, encode original dataset indices (not local 0..n-1)
+        # so QUERY_POINT returns the original point index, not the masked subset index.
+        id_indices = self._point_mask.astype(np.uint32) if self._point_mask is not None \
+            else np.arange(n_points, dtype=np.uint32)
+
         img_array = None
         try:
             # Create ID colors: encode index into RGB (24 bits = 16M points max)
             # index -> R,G,B where index = R + G*256 + B*256*256
-            indices = np.arange(n_points, dtype=np.uint32)
+            indices = id_indices
             r = (indices & 0xFF) / 255.0
             g = ((indices >> 8) & 0xFF) / 255.0
             b = ((indices >> 16) & 0xFF) / 255.0
@@ -555,11 +570,15 @@ class Open3DRenderClient:
             if r_val == bg_r and g_val == bg_g and b_val == bg_b:
                 return -1  # Hit background
 
-            if point_idx < n_points:
+            if self._point_mask is not None:
+                valid = point_idx in set(self._point_mask.tolist())
+            else:
+                valid = point_idx < n_points
+            if valid:
                 self.log.info(f"Query ({x},{y}): pixel=({r_val},{g_val},{b_val}) -> index={point_idx}")
                 return point_idx
             else:
-                self.log.info(f"Query ({x},{y}): invalid index {point_idx} >= {n_points}")
+                self.log.info(f"Query ({x},{y}): invalid index {point_idx}")
                 return -1
         else:
             self.log.warning(f"Query ({x},{y}) out of bounds for {img_array.shape}")
@@ -659,6 +678,7 @@ class Open3DRenderClient:
         self._dispatcher.register('RESIZE', self._cmd_resize)
         self._dispatcher.register('RENDER', self._cmd_render)
         self._dispatcher.register('QUERY_POINT', self._cmd_query_point)
+        self._dispatcher.register('SET_POINT_MASK', self._cmd_set_point_mask)
         self._dispatcher.register('QUIT', self._cmd_quit)
         self._dispatcher.register('PING', self._cmd_ping)
 
@@ -804,6 +824,16 @@ class Open3DRenderClient:
         y = request.get('y', 0)
         point_idx = self._query_point_at(x, y)
         return {'ok': True, 'point_index': point_idx, 'query_x': x, 'query_y': y}
+
+    def _cmd_set_point_mask(self, request: Dict) -> Dict:
+        """Set point visibility mask by index array."""
+        raw = request.get('indices')
+        if raw is None:
+            self._point_mask = None
+        else:
+            self._point_mask = np.frombuffer(bytes.fromhex(raw), dtype=np.int32)
+        self._dirty.set_dirty('frame')
+        return {'ok': True}
 
     def _cmd_quit(self, request: Dict) -> Dict:
         """Shutdown client."""

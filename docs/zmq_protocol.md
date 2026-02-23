@@ -16,7 +16,7 @@
 | `SET_BACKGROUND` | `r`, `g`, `b` (float 0-1) | Set background color |
 | `SET_POINT_SIZE` | `size` (float) | Set point size (UI value ÷ 15) |
 | `SET_COLOR_MODE` | `color_mode` (str) | Switch active color mode |
-| `SET_POINT_MASK` | `indices` (base64 int32 bytes, or null) | Restrict visible points by index array |
+| `SET_POINT_MASK` | `indices` (hex int32 bytes, or null) | Restrict visible points by index array |
 | `SET_SHOW_FIELD` | `show` (bool) | Toggle vector field display |
 | `SET_FIELD_SCALE` | `scale` (float) | Set field vector line length |
 | `SET_FIELD_COLOR` | `color` (float 0-1, grayscale) | Set field vector line color |
@@ -61,13 +61,12 @@
 ```python
 # Host encodes:
 indices = np.where(visible_mask)[0].astype(np.int32)
-encoded = base64.b64encode(indices.tobytes()).decode()
+encoded = indices.tobytes().hex()
 cmd = {'cmd': 'SET_POINT_MASK', 'indices': encoded}
 # or {'indices': None} to show all points
 
 # Client decodes:
-buf = base64.b64decode(raw)
-indices = np.frombuffer(buf, dtype=np.int32)
+indices = np.frombuffer(bytes.fromhex(raw), dtype=np.int32)
 ```
 
 **Important:** `QUERY_POINT` always returns the **original** point index (index into the full

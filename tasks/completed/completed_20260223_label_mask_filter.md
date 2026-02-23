@@ -113,7 +113,7 @@ Payload size: ~267KB base64 for 100k points — acceptable over ZMQ.
 | Case | Handling |
 |------|----------|
 | No labels in dataset | Tab shows placeholder; no mask sent |
-| All checkboxes unchecked | Send empty indices (0 points); Open3D handles empty cloud |
+| All checkboxes unchecked | Treated as no constraint (same as all checked); mask resets — avoids blank screen |
 | nd data cleared | Reset `_label_filter`, send `SET_POINT_MASK {indices: null}`, clear tab |
 | New client connects while mask active | Include mask in settings-sync sequence |
 | Frame animation while mask active | Mask reapplied automatically on each frame (dirty flag triggers `set_points`) |
@@ -132,3 +132,41 @@ Payload size: ~267KB base64 for 100k points — acceptable over ZMQ.
 | `docs/zmq_protocol.md` | Add `SET_POINT_MASK` to command table |
 
 No changes to frame format, `mndv_data.py`, or `generate_datasets.py`.
+
+---
+
+## Known Bug: Bounding-box clipping artifact when mask is active
+
+**Symptom:** When a label filter is applied, a rectangular bounding-box-shaped
+clipping boundary becomes visible at certain camera angles — some points that
+should be inside the view get cut off.
+
+**Root cause hypothesis:**
+`set_points()` currently does `scene.remove_geometry("cloud")` + `scene.add_geometry("cloud", masked_cloud, ...)`.
+When the masked cloud is added, Filament/Open3D recomputes the scene AABB to
+the masked subset's bounds (which is smaller than the full dataset).
+Filament uses the scene AABB for internal depth precision and near/far
+adjustment. After masking, this tighter AABB can cause clipping of points
+that lie outside the AABB of the visible subset, producing the bounding-box
+artifact.
+
+**Proposed fix — update geometry in-place:**
+Instead of remove + re-add, use Open3D's in-place geometry update:
+```python
+scene.scene.update_geometry(
+    "cloud", cloud,
+    o3d.visualization.rendering.Scene.UPDATE_POINTS_FLAG |
+    o3d.visualization.rendering.Scene.UPDATE_COLORS_FLAG |
+    o3d.visualization.rendering.Scene.UPDATE_NORMALS_FLAG
+)
+```
+This updates the point data without recomputing the scene AABB, so the full
+dataset's bounds are preserved across mask changes.
+
+**Investigation steps:**
+- [ ] Confirm: does the artifact disappear with `SET_POINT_MASK {null}` (Show All)?
+- [ ] Confirm: is it perspective-only or also orthographic?
+- [ ] Try: update geometry in-place for mask changes; keep remove+re-add only for
+      true frame/file changes (when geometry count changes)
+- [ ] Check: `o3d.visualization.rendering.Scene.UPDATE_*_FLAG` constants available
+      in installed Open3D version

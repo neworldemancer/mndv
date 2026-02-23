@@ -80,7 +80,7 @@ docs/
 ```
 tasks/
   lessons.md                # Accumulated lessons from corrections (AI self-improvement)
-  todo_label_mask_filter.md # Filter tab implementation plan
+  completed/completed_20260223_label_mask_filter.md # Filter tab implementation (completed)
   todo_zmq_client_id.md     # ZMQ client ID fix (completed)
   todo_3.7.2_release.md     # v3.7.2 release checklist
 ```
