@@ -45,7 +45,11 @@
       "Bash(d:developmentminiforge3condabinconda.bat run -n mursvis_3.12 python -c \"import ast; ast.parse\\(open\\(''C:/Users/Mykhailo/dev/mndv/mndv.py''\\).read\\(\\)\\); print\\(''mndv.py OK''\\)\")",
       "Bash(d:developmentminiforge3condabinconda.bat run -n mursvis_3.12 python -c \"import ast; ast.parse\\(open\\(''C:/Users/Mykhailo/dev/mndv/mndv_zmq.py''\\).read\\(\\)\\); print\\(''mndv_zmq.py OK''\\)\")",
       "Bash(cmd.exe /c \"d:\\\\development\\\\miniforge3\\\\condabin\\\\conda.bat run -n mursvis_3.12 python -c \"\"import ast; ast.parse\\(open\\(''C:/Users/Mykhailo/dev/mndv/mndv.py''\\).read\\(\\)\\); print\\(''mndv.py OK''\\)\"\"\")",
-      "Bash(cmd.exe /c \"d:\\\\development\\\\miniforge3\\\\condabin\\\\conda.bat run -n mursvis_3.12 python -c \"\"import ast; ast.parse\\(open\\(''C:/Users/Mykhailo/dev/mndv/mndv_zmq.py''\\).read\\(\\)\\); print\\(''mndv_zmq.py OK''\\)\"\"\")"
+      "Bash(cmd.exe /c \"d:\\\\development\\\\miniforge3\\\\condabin\\\\conda.bat run -n mursvis_3.12 python -c \"\"import ast; ast.parse\\(open\\(''C:/Users/Mykhailo/dev/mndv/mndv_zmq.py''\\).read\\(\\)\\); print\\(''mndv_zmq.py OK''\\)\"\"\")",
+      "Read(//mnt/d/development/**)",
+      "Bash(\"C:/Users/newor/miniforge3/envs/mursvis_3.12/python.exe\" -m py_compile mndv_cli.py)",
+      "Bash(\"C:/Users/newor/miniforge3/envs/mursvis_3.12/python.exe\" -m py_compile mndv.py)",
+      "Bash(\"C:/Users/newor/miniforge3/envs/mursvis_3.12/python.exe\":*)"
     ]
   },
   "outputStyle": "default"

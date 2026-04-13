@@ -74,6 +74,8 @@ class Open3DRenderClient:
         self.point_size = 5.0
         self.is_perspective = True  # False for orthographic
         self.color_mode = 'point_id'
+        self.point_offset_mode = 'none'  # 'none' | 'sub_layer0'
+        self._layer0_map: Optional[np.ndarray] = None  # per-point index of its layer-0 counterpart
 
         # Field visualization
         self.show_field = False
@@ -278,6 +280,11 @@ class Open3DRenderClient:
         if self.scene is None:
             return False
 
+        # Compute per-point layer-0 offset before masking (map built at load time from labels)
+        offset_xyz = None
+        if self.point_offset_mode == 'sub_layer0' and self._layer0_map is not None:
+            offset_xyz = xyz[self._layer0_map]
+
         # Apply point mask (subset to visible indices)
         m = self._point_mask
         if m is not None:
@@ -286,6 +293,11 @@ class Open3DRenderClient:
                 colors = {k: v[m] for k, v in colors.items()} if isinstance(colors, dict) else colors[m]
             if field is not None:
                 field = field[m]
+            if offset_xyz is not None:
+                offset_xyz = offset_xyz[m]
+
+        if offset_xyz is not None:
+            xyz = xyz - offset_xyz
 
         try:
             if self.cloud is not None:
@@ -674,6 +686,7 @@ class Open3DRenderClient:
         self._dispatcher.register('SET_FIELD_COLOR', self._cmd_set_field_color)
         self._dispatcher.register('SET_FIELD_LINE_WIDTH', self._cmd_set_field_line_width)
         self._dispatcher.register('SET_COLOR_MODE', self._cmd_set_color_mode)
+        self._dispatcher.register('SET_POINT_OFFSET', self._cmd_set_point_offset)
         self._dispatcher.register('SET_RENDERING', self._cmd_set_rendering)
         self._dispatcher.register('RESIZE', self._cmd_resize)
         self._dispatcher.register('RENDER', self._cmd_render)
@@ -693,6 +706,22 @@ class Open3DRenderClient:
         file_path = Path(__file__).parent / relative_path
         try:
             frame_count = self.frame_manager.load_from_file(file_path)
+
+            # Build layer-0 map from nd.pkl (dataset dir is two levels up from frames file)
+            nd_path = file_path.parent.parent / 'nd.pkl'
+            self._layer0_map = None
+            if nd_path.exists():
+                with open(nd_path, 'rb') as f:
+                    nd = pickle.load(f)
+                labels = nd.get('labels', {})
+                if 'layer_idx' in labels:
+                    layer_idx = np.asarray(labels['layer_idx'])
+                    layer0_indices = np.where(layer_idx == 0)[0]
+                    layer0_map = np.empty(len(layer_idx), dtype=np.intp)
+                    for l in np.unique(layer_idx):
+                        layer0_map[layer_idx == l] = layer0_indices
+                    self._layer0_map = layer0_map
+
             # Set initial points from first frame
             frame = self.frame_manager.current_frame
             if frame:
@@ -777,6 +806,13 @@ class Open3DRenderClient:
         """Switch color mode."""
         self.color_mode = request.get('color_mode', 'point_id')
         self.log.info(f"Color mode set to: {self.color_mode}")
+        self._dirty.set_dirty('frame')
+        return {'ok': True}
+
+    def _cmd_set_point_offset(self, request: Dict) -> Dict:
+        """Switch point offset mode."""
+        self.point_offset_mode = request.get('mode', 'none')
+        self.log.info(f"Point offset mode set to: {self.point_offset_mode}")
         self._dirty.set_dirty('frame')
         return {'ok': True}
 

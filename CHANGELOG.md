@@ -15,6 +15,23 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 ---
 
+## [v3.7.4] - 2026-04-09
+
+### Added
+- **Point offset mode** — new "Offset:" dropdown in the Point Cloud panel (`none` / `sub_layer0`).
+  When `sub_layer0` is active, each point's layer-0 counterpart position is subtracted at render
+  time, centering the view on per-token drift from the first transformer layer rather than
+  absolute embedding positions.
+  - Client builds a `_layer0_map` index array on frame load by reading `layer_idx` from
+    `nd.pkl`; mapping is label-driven (per-layer mask, no axis-order assumption).
+  - Offset applied on full point array before point-mask subsetting.
+  - New ZMQ command `SET_POINT_OFFSET {mode}` synced to all clients including late joiners.
+- **Synthetic test dataset** — `generate_datasets.py --generate-test-vectors` creates
+  `datasets/test_vectors/`: unit-sphere points across L layers with sequential-connection
+  field vectors (known length) and a per-layer shift for validating `sub_layer0`.
+
+---
+
 ## [v3.7.3] - 2026-02-23
 
 ### Fixed

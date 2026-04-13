@@ -402,6 +402,95 @@ def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
     return frames_id
 
 
+def generate_test_vectors_dataset(n_points=4, n_layers=3, n_dims=4, seed=42,
+                                  n_rot=1, n_steps=180, force=False):
+    """Generate a synthetic dataset with known vector field for validation.
+
+    Geometry:
+      - L layers, T points each, D dimensions, 1 batch sample, 1 head.
+      - Layer-0 points: unit sphere in D dims (random directions, normalised).
+      - Layer l: layer-0 points shifted by l * 0.5 along dim 0 (known drift).
+      - Fields: point[(i+1)%T] - point[i] within each layer (sequential connections).
+
+    Expected results with field_scale=1.0:
+      Arrow tips land exactly on the next sequential point in the same layer.
+    Expected results with Offset=sub_layer0:
+      Layer-0 points collapse to origin; layer l shifts by l*0.5 along dim 0.
+
+    Labels follow MuRS convention (flatten order l, n, t):
+      layer_idx, seq_pos, sample_idx.
+    """
+    rng = np.random.default_rng(seed)
+
+    L, T, D = n_layers, n_points, n_dims
+    N = 1  # single batch sample
+
+    # Layer-0: unit sphere
+    pts_l0 = rng.standard_normal((T, D))
+    pts_l0 /= np.linalg.norm(pts_l0, axis=1, keepdims=True)
+
+    # Subsequent layers: translate by known shift
+    shift = np.zeros(D)
+    shift[0] = 0.5
+    pts_all = np.vstack([pts_l0 + l * shift for l in range(L)])  # (S, D)
+
+    # Fields: sequential connections, identical pattern per layer
+    fld_l0 = np.roll(pts_l0, -1, axis=0) - pts_l0  # point[(i+1)%T] - point[i]
+
+    # inspection 1: print values for debugging for pts_l0 and fld_l0
+    for i in range(T):
+        log(f"Point {i}: {pts_l0[i]}  → Field: {fld_l0[i]} → Next Point: {pts_l0[(i+1)%T]} == {pts_l0[i] + fld_l0[i]}")
+
+    fld_all = np.tile(fld_l0, (L, 1))              # (S, D)
+
+    # inspection 2: print values for debugging for pts_all and fld_all, checking that fields point to next sequential point in the same layer
+    for l in range(L):
+        log(f"Layer {l}:")
+        for i in range(T):
+            idx = l * T + i
+            idx_next = l * T + (i + 1) % T
+            point = pts_all[idx]
+            field = fld_all[idx]
+            next_point = pts_all[idx_next]
+            expected_next_point = point + field
+            log(f"  Point {i}: {point}  → Field: {field} → Next Point: {next_point} == {expected_next_point}")
+
+    # Labels (MuRS convention: flatten order l, n, t)
+    layer_idx   = np.repeat(np.arange(L), N * T)
+    seq_pos     = np.tile(np.arange(T), L * N)
+    sample_idx  = np.tile(np.repeat(np.arange(N), T), L)
+    labels = {
+        'layer_idx':  layer_idx.astype(int).tolist(),
+        'seq_pos':    seq_pos.astype(int).tolist(),
+        'sample_idx': sample_idx.astype(int).tolist(),
+    }
+
+    nd_data = create_nd_data(points_hsc=[pts_all], fields_hsc=[fld_all], labels=labels)
+
+    tgt_dir = Path(__file__).parent / 'datasets' / 'test_vectors'
+    if tgt_dir.exists():
+        if force:
+            import shutil
+            log(f"  --force: removing existing {tgt_dir}")
+            shutil.rmtree(tgt_dir)
+        else:
+            log(f"  Skipping: {tgt_dir} already exists (use --force to overwrite)")
+            return None
+
+    tgt_dir.mkdir(parents=True)
+    save_dataset_nd(tgt_dir, nd_data)
+
+    field_lengths = np.linalg.norm(fld_l0, axis=1)
+    log(f"  Saved test_vectors -> {tgt_dir}")
+    log(f"  {L} layers, {T} points, {D} dims")
+    log(f"  Field lengths: min={field_lengths.min():.4f}  max={field_lengths.max():.4f}  mean={field_lengths.mean():.4f}")
+    log(f"  field_scale=1.0 → arrow tips land on next sequential point")
+    log(f"  Offset=sub_layer0 → layer-0 collapses to origin; layer l offset by l*{shift[0]:.1f} along dim 0")
+
+    generate_dataset_frames(tgt_dir, n_rot, n_steps, force=force)
+    return tgt_dir
+
+
 def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
                           config, force=False, save_samples=False):
     """Process a single dataset-model combination.
@@ -628,6 +717,10 @@ def main():
     parser.add_argument('--log-dir', default='logs',
                         help='Directory for log files')
 
+    # Synthetic test dataset
+    parser.add_argument('--generate-test-vectors', action='store_true',
+                        help='Generate synthetic test_vectors dataset with known field lengths')
+
     # MuRS import args
     murs_group = parser.add_argument_group('MuRS import', 'Import data from MuRS NPZ format')
     murs_group.add_argument('--import-murs', metavar='NPZ_FILE',
@@ -647,6 +740,17 @@ def main():
 
     # Setup logging
     setup_logging(args.log_dir)
+
+    # ------------------------------------------------------------------
+    # Synthetic test vectors mode
+    # ------------------------------------------------------------------
+    if args.generate_test_vectors:
+        log("=" * 60)
+        log("Generating synthetic test_vectors dataset")
+        log("=" * 60)
+        generate_test_vectors_dataset(n_rot=args.n_rot, n_steps=args.n_steps, force=args.force)
+        log("Done!")
+        return
 
     # ------------------------------------------------------------------
     # MuRS import mode

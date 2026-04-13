@@ -905,6 +905,12 @@ class MainWindow(QMainWindow):
         # Point mask
         self.zmq_thread.send_command(client_id, self._build_point_mask_cmd())
 
+        # Point offset mode
+        self.zmq_thread.send_command(client_id, {
+            'cmd': 'SET_POINT_OFFSET',
+            'mode': self.point_offset_combo.currentText()
+        })
+
     def _build_rendering_cmd(self):
         """Build SET_RENDERING command from current UI state."""
         msaa_text = self.msaa_combo.currentText()
@@ -1090,6 +1096,16 @@ class MainWindow(QMainWindow):
         self.color_mode_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         color_row.addWidget(self.color_mode_combo, 1)
         pc_layout.addLayout(color_row)
+
+        # Point offset selector
+        offset_row = QHBoxLayout()
+        offset_row.addWidget(QLabel("Offset:"))
+        self.point_offset_combo = QComboBox()
+        self.point_offset_combo.addItems(['none', 'sub_layer0'])
+        self.point_offset_combo.currentIndexChanged.connect(self._on_point_offset_changed)
+        self.point_offset_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        offset_row.addWidget(self.point_offset_combo, 1)
+        pc_layout.addLayout(offset_row)
 
         # Normalization selector
         norm_row = QHBoxLayout()
@@ -1847,6 +1863,12 @@ class MainWindow(QMainWindow):
         """Handle color mode change - rebuild all projections."""
         color_mode = self.color_mode_combo.currentText()
         self._broadcast_to_renderers({'cmd': 'SET_COLOR_MODE', 'color_mode': color_mode})
+        self._render_all()
+
+    def _on_point_offset_changed(self):
+        """Handle point offset mode change."""
+        mode = self.point_offset_combo.currentText()
+        self._broadcast_to_renderers({'cmd': 'SET_POINT_OFFSET', 'mode': mode})
         self._render_all()
 
     def _on_norm_mode_changed(self):

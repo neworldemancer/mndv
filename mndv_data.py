@@ -471,7 +471,7 @@ def get_available_norms():
     """
     #return ['none', 'center', 'std', 'sphere', 'cube']
     # enable only meaningful options for now
-    return ['center', 'cube']
+    return ['center', 'cube']  # , 'none'
 
 
 def normalize_nd_data(x_nd:np.ndarray, f_nd:np.ndarray|None, norm_mode='none'):
