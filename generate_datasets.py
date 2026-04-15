@@ -402,7 +402,7 @@ def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
     return frames_id
 
 
-def generate_test_vectors_dataset(n_points=4, n_layers=3, n_dims=4, seed=42,
+def generate_test_vectors_dataset(n_points=4, n_layers=3, n_dims=3, seed=42,
                                   n_rot=1, n_steps=180, force=False):
     """Generate a synthetic dataset with known vector field for validation.
 
