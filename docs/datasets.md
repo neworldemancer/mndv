@@ -3,6 +3,7 @@
 See also: `datasets_config.yml` for configuration, `docs/data_format.md` for data structures.
 
 ## Usage
+### Synthetic examples
 
 ```bash
 # Generate all datasets with default config
@@ -14,6 +15,13 @@ C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe generate_datasets.py
 # Force regenerate all files (ignore existing)
 ... generate_datasets.py --force
 ```
+
+### MuRS Datasets conversion
+
+```bash
+  python generate_datasets.py --import-murs path/to/state.npz  --generate-frames --n-rot 5 --n-steps 90 --batch-start 0 --n-batch-samples 32 [--force]
+```
+
 
 ## Two-Environment Architecture
 

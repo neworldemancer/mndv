@@ -202,8 +202,8 @@ class Open3DRenderClient:
 
         # Set projection mode
         aspect = self.width / self.height if self.height > 0 else 1.0
-        near = self.camera_distance * 0.001
-        far = 100_000.0
+        near = -1_000_000.0  #self.camera_distance * 0.001
+        far = 1_000_000.0
         if self.is_perspective:
             fov = 60.0  # Field of view in degrees
             self.scene.camera.set_projection(fov, aspect, near, far,

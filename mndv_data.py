@@ -9,6 +9,8 @@ This module handles:
 """
 
 import pickle
+from math import ceil, log
+
 import numpy as np
 from datatour.dtutils.rotations import gen_disp_ds
 from copy import deepcopy
@@ -56,6 +58,54 @@ def generate_nd_vectors(n_samples, n_dims, seed=None):
 # Color Generation
 # =============================================================================
 
+def gen_color_range(n_classes):
+    idx = np.arange(n_classes)
+    # closest upper power of 8 wrt n_samples:
+    n_classes_p8 = int(8 ** (ceil(log(n_classes) / log(8))))
+    n_p2 = round(n_classes_p8 ** (1 / 3))
+    print(f'{n_classes_p8=}, {n_p2=}')
+    dynamic_range_frac = 0.85
+    static_range_frac = 1. - dynamic_range_frac
+    m_p2 = float(n_p2 - 1)
+
+    r = (idx % n_p2).astype(np.float32) / m_p2 * dynamic_range_frac + static_range_frac
+    g = ((idx // n_p2) % n_p2).astype(np.float32) / m_p2 * dynamic_range_frac + static_range_frac
+    b = ((idx // (n_p2 * n_p2)) % n_p2).astype(np.float32) / m_p2 * dynamic_range_frac + static_range_frac
+    return np.column_stack([r, g, b]).astype(np.float32)
+
+def interpolate_colors(c1: np.ndarray, c2: np.ndarray, alpha: float) -> np.ndarray:
+    """Interpolate colors between two colors
+    Args:
+        c1: First color, rgb
+        c2: Second color, rgb
+        alpha: Interpolation alpha, 0 at c1, 1 at c2
+    """
+
+    return (1 - alpha) * c1 + alpha * c2
+
+def gen_color_range_BO(n_classes):
+    idx = np.arange(n_classes)
+
+    # 5 ref colors across 0, 25, 50, 75 and 100% (n_classes-1) of range:  Electric Ultramarine (#000EDD), Bright Azure (#00A7FF), Gold Rush (#FFCF21), West Side (#FF9409) and Electric Orange (#FF5C00)
+    # 1. fill colors from hex:
+    colors = np.array([
+        [0x00, 0x0E, 0xDD],
+        [0x00, 0xA7, 0xFF],
+        [0xFF, 0xCF, 0x21],
+        [0xFF, 0x94, 0x09],
+        [0xFF, 0x5C, 0x00]
+    ], dtype=np.float32) / 255.
+
+    idx_c1 = (np.floor(idx / (n_classes - 1) * 4)).astype(int)  # 0 to 4
+    idx_c2 = np.clip(idx_c1 + 1, 0, 4)  # 1 to 5 (clipped to 4)
+    alpha = ((idx / (n_classes - 1) * 4) - idx_c1).astype(float) # 0 to 1 within each segment
+
+    col_scale = np.array([
+        interpolate_colors(colors[idx_c1[i]], colors[idx_c2[i]], alpha[i]) for i in idx
+    ])
+
+    return col_scale.astype(np.float32)
+
 def generate_all_colors(n_samples, labels=None):
     """Generate all color modes for storage in data file.
 
@@ -70,11 +120,7 @@ def generate_all_colors(n_samples, labels=None):
 
     # point_id: deterministic color based on point index
     # Deterministic color per point: rgb based on point index
-    idx = np.arange(n_samples)
-    r = (idx % 128).astype(np.float32) / 127.0 + 0.5
-    g = ((idx // 128) % 128).astype(np.float32) / 127.0 + 0.5
-    b = ((idx // (128 * 128)) % 128).astype(np.float32) / 127.0 + 0.5
-    colors['point_id'] = np.column_stack([r, g, b]).astype(np.float32)
+    colors['point_id'] = gen_color_range_BO(n_samples)
 
     # random: different random colors
     np.random.seed(54321)
@@ -90,11 +136,14 @@ def generate_all_colors(n_samples, labels=None):
             n_classes = len(unique_vals)
 
             # Random colors per class
-            np.random.seed(hash(label_name) % (2**31))
-            class_colors = np.random.rand(n_classes, 3).astype(np.float32)
+            # np.random.seed(hash(label_name) % (2**31))
+            #class_colors = np.random.rand(n_classes, 3).astype(np.float32)
+
+            # Sequential colors per class Blue to Orange
+            class_colors = gen_color_range_BO(n_classes)
             val_to_idx = {v: i for i, v in enumerate(unique_vals)}
             label_colors = np.array([class_colors[val_to_idx[v]] for v in label_vals], dtype=np.float32)
-            colors[f'{label_name}_random'] = label_colors
+            colors[f'{label_name}_ord'] = label_colors
 
             # One-vs-rest colors (green/red) for each class
             for class_val in unique_vals:
@@ -286,17 +335,36 @@ def create_nd_data(points_hsc: np.ndarray | list[np.ndarray],
         'samples_file': samples_file,  # Raw samples file for inspection
     }
 
+    if fields_hsc is not None:
+        fields_abs = np.linalg.norm(fields_hsc, axis=-1)
+        # 90% percentile
+        fields_abs_max = np.percentile(fields_abs, 90) * 1.1
+    else:
+        fields_abs = None
+        fields_abs_max = None
+
     for head_idx in range(n_heads):
         x_nd = points_hsc[head_idx]
-        if fields_hsc is not None:
-            f_nd = fields_hsc[head_idx]
-        else:
-            f_nd = None
 
         if charges_hs is not None:
             q_nd = charges_hs[head_idx]
         else:
             q_nd = {}
+
+        if fields_hsc is not None:
+            f_nd = fields_hsc[head_idx]
+            if 'f_abs' not in q_nd:
+                # euclidian len by last dim:
+                f_nd_abs = fields_abs[head_idx] / fields_abs_max * 6 # 6 is the max expected charge value
+                q_nd['f_abs'] = f_nd_abs
+
+            if 'f_abs_h' not in q_nd:
+                f_nd_abs_h = fields_abs[head_idx]
+                fields_abs_max_h = np.percentile(f_nd_abs_h, 90) * 1.1
+                f_nd_abs_h = f_nd_abs_h / fields_abs_max_h * 6 # 6 is the max expected charge value
+                q_nd['f_abs_h'] = f_nd_abs_h
+        else:
+            f_nd = None
 
         data['heads'].append({
             'points': x_nd,
@@ -417,6 +485,7 @@ def build_frames(ds_dir, data, n_rot, n_steps, frames_id, force=False, log_fn=No
         colors_dict_h = colors_dict.copy()
         for q_name, q_arr in head_data.get('charges', {}).items():
             colors_dict_h[q_name] = charge_color_scale(q_arr)
+            # colors_dict_h[q_name+"_mm"] = charge_color_scale(q_arr, q_arr.min(), q_arr.max())
 
         for norm_mode in all_norms:
             frame_path = get_frame_filepath(ds_dir, frames_id, head_idx, norm_mode)
@@ -471,7 +540,7 @@ def get_available_norms():
     """
     #return ['none', 'center', 'std', 'sphere', 'cube']
     # enable only meaningful options for now
-    return ['center', 'cube']  # , 'none'
+    return ['cube']  # , 'none', 'center'
 
 
 def normalize_nd_data(x_nd:np.ndarray, f_nd:np.ndarray|None, norm_mode='none'):
