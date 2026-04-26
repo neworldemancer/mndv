@@ -6,7 +6,7 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
-| v3.7.7  | 2026-04-26 | UX polish: slider double-click reset, log-mapped Field Scale, status bar with head hover |
+| v3.7.7  | 2026-04-26 | UX polish: slider double-click reset, log-mapped Field Scale, status bar with head hover, viewport maximize/restore on dbl-click |
 | v3.7.6  | 2026-04-26 | Charge percentile range filter (per head, log-tail, signed q or \|q\|); `swap` point modifier |
 | v3.7.5  | 2026-04-26 | Field selector with link-layers / link-sequence modifiers; client field-dict groundwork |
 | v3.7.4  | 2026-04-09 | Point offset mode (`sub_layer0`), synthetic test dataset |
@@ -36,10 +36,13 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
   `Head N / total  (head_renderer-NNNN)` in the status bar; leaving restores the
   default. `ViewportWidget.hover_entered` / `hover_left` signals are wired in
   `_rebuild_viewport_grid`.
-
-### Deferred
-- Head double-click maximize/restore — captured in `tasks/todo_ux_polish.md` for
-  the next pass.
+- **Viewport maximize/restore on double-click** — left double-click on any head's
+  viewport expands it to span the entire grid (siblings hidden, widget raised);
+  a second double-click on the same viewport restores the original grid position
+  and re-shows siblings. Original `(row, col, rspan, cspan)` is captured before
+  maximizing via `QGridLayout.getItemPosition`. Camera state and aspect ratio are
+  untouched — only the widget's grid cell changes. Resets automatically when the
+  viewport grid is rebuilt (e.g. head count change).
 
 ---
 

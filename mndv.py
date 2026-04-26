@@ -284,6 +284,7 @@ class ViewportWidget(QLabel):
 
     hover_entered = pyqtSignal(int)  # emits client_id when mouse enters
     hover_left = pyqtSignal(int)     # emits client_id when mouse leaves
+    double_clicked = pyqtSignal(int) # emits client_id on left double-click
 
     def __init__(self, client_id, config=None, parent=None):
         super().__init__(parent)
@@ -482,6 +483,14 @@ class ViewportWidget(QLabel):
         self.hover_left.emit(self.client_id)
         super().leaveEvent(event)
 
+    def mouseDoubleClickEvent(self, event):
+        # Only left double-click maximizes/restores; other buttons fall through
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.double_clicked.emit(self.client_id)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
     def resizeEvent(self, event):
         """Handle resize - debounce and notify client."""
         super().resizeEvent(event)
@@ -600,6 +609,10 @@ class MainWindow(QMainWindow):
         self.grid_layout.setSpacing(2)
         self.grid_widget.setLayout(self.grid_layout)
         self.viewports = []
+        # Maximize-on-double-click state (item 5 of UX polish)
+        self._maximized_head = None        # client_id of currently maximized head, or None
+        self._maximized_orig_pos = None    # (row, col, rspan, cspan) before maximize
+        self._grid_dims = (0, 0)           # (rows, cols) of current viewport grid
         # Display clients spawned in _on_port_bound after ZMQ confirms port
         self.display_processes = []
 
@@ -690,6 +703,11 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 log.info(f" Error terminating client: {e}")
 
+        # Drop maximize state — viewports being recreated
+        self._maximized_head = None
+        self._maximized_orig_pos = None
+        self._grid_dims = (0, 0)
+
         # Clear viewport grid
         for vp in self.viewports:
             self.grid_layout.removeWidget(vp)
@@ -719,9 +737,13 @@ class MainWindow(QMainWindow):
             vp.on_scale_changed = self._on_viewport_scale_changed
             vp.hover_entered.connect(self._on_viewport_hover_entered)
             vp.hover_left.connect(self._on_viewport_hover_left)
+            vp.double_clicked.connect(self._on_viewport_double_clicked)
             self.viewports.append(vp)
             row, col = i // grid_cols, i % grid_cols
             self.grid_layout.addWidget(vp, row, col)
+
+        # Remember grid dimensions for maximize span
+        self._grid_dims = (grid_rows, grid_cols)
 
         # Set equal stretch for all rows and columns
         for r in range(grid_rows):
@@ -1688,6 +1710,55 @@ class MainWindow(QMainWindow):
 
     def _on_viewport_hover_left(self, client_id):
         """Restore default status bar message when hover leaves a viewport."""
+        self.statusBar().showMessage(self._status_default)
+
+    def _on_viewport_double_clicked(self, client_id):
+        """Toggle maximize/restore for the head whose viewport was double-clicked."""
+        if self._maximized_head == client_id:
+            self._restore_maximized_viewport()
+        else:
+            if self._maximized_head is not None:
+                # Different head was maximized — collapse first, then maximize the new one
+                self._restore_maximized_viewport()
+            self._maximize_viewport(client_id)
+
+    def _maximize_viewport(self, client_id):
+        if not (0 <= client_id < len(self.viewports)):
+            return
+        rows, cols = self._grid_dims
+        if rows <= 0 or cols <= 0 or (rows == 1 and cols == 1):
+            return  # nothing to maximize against
+        vp = self.viewports[client_id]
+        idx = self.grid_layout.indexOf(vp)
+        if idx < 0:
+            return
+        row, col, rspan, cspan = self.grid_layout.getItemPosition(idx)
+        self._maximized_orig_pos = (row, col, rspan, cspan)
+        self._maximized_head = client_id
+
+        # Hide siblings; re-add this widget spanning the full grid; raise z-order
+        for other in self.viewports:
+            if other is not vp:
+                other.hide()
+        self.grid_layout.removeWidget(vp)
+        self.grid_layout.addWidget(vp, 0, 0, rows, cols)
+        vp.raise_()
+        vp.show()
+        self.statusBar().showMessage(f"Head {client_id} maximized — double-click to restore")
+
+    def _restore_maximized_viewport(self):
+        if self._maximized_head is None or self._maximized_orig_pos is None:
+            return
+        client_id = self._maximized_head
+        if 0 <= client_id < len(self.viewports):
+            vp = self.viewports[client_id]
+            row, col, rspan, cspan = self._maximized_orig_pos
+            self.grid_layout.removeWidget(vp)
+            self.grid_layout.addWidget(vp, row, col, rspan, cspan)
+        for other in self.viewports:
+            other.show()
+        self._maximized_head = None
+        self._maximized_orig_pos = None
         self.statusBar().showMessage(self._status_default)
 
     def _on_show_field_changed(self, state):
