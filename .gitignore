@@ -17,3 +17,5 @@ tmpclaude-*
 # Machine-local conda path overrides (create your own, see README)
 user_conda_path.bat
 user_conda_path.sh
+
+/external
