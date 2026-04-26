@@ -905,10 +905,16 @@ class MainWindow(QMainWindow):
         # Point mask
         self.zmq_thread.send_command(client_id, self._build_point_mask_cmd())
 
-        # Point offset mode
+        # Point modifier mode
         self.zmq_thread.send_command(client_id, {
-            'cmd': 'SET_POINT_OFFSET',
-            'mode': self.point_offset_combo.currentText()
+            'cmd': 'SET_POINT_MODIFIER',
+            'mode': self.point_modifier_combo.currentText()
+        })
+
+        # Field modifier mode
+        self.zmq_thread.send_command(client_id, {
+            'cmd': 'SET_FIELD_MODIFIER',
+            'mode': self.field_modifier_combo.currentText()
         })
 
     def _build_rendering_cmd(self):
@@ -1097,15 +1103,15 @@ class MainWindow(QMainWindow):
         color_row.addWidget(self.color_mode_combo, 1)
         pc_layout.addLayout(color_row)
 
-        # Point offset selector
-        offset_row = QHBoxLayout()
-        offset_row.addWidget(QLabel("Offset:"))
-        self.point_offset_combo = QComboBox()
-        self.point_offset_combo.addItems(['none', 'sub_layer0'])
-        self.point_offset_combo.currentIndexChanged.connect(self._on_point_offset_changed)
-        self.point_offset_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        offset_row.addWidget(self.point_offset_combo, 1)
-        pc_layout.addLayout(offset_row)
+        # Point modifier selector
+        modifier_row = QHBoxLayout()
+        modifier_row.addWidget(QLabel("Modifier:"))
+        self.point_modifier_combo = QComboBox()
+        self.point_modifier_combo.addItems(['none', 'sub_layer0'])
+        self.point_modifier_combo.currentIndexChanged.connect(self._on_point_modifier_changed)
+        self.point_modifier_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        modifier_row.addWidget(self.point_modifier_combo, 1)
+        pc_layout.addLayout(modifier_row)
 
         # Normalization selector
         norm_row = QHBoxLayout()
@@ -1133,6 +1139,16 @@ class MainWindow(QMainWindow):
         self.show_field_checkbox.setChecked(False)
         self.show_field_checkbox.stateChanged.connect(self._on_show_field_changed)
         field_layout.addWidget(self.show_field_checkbox)
+
+        # Field modifier selector — names match the keys in client's field_dict
+        field_mod_row = QHBoxLayout()
+        field_mod_row.addWidget(QLabel("Field:"))
+        self.field_modifier_combo = QComboBox()
+        self.field_modifier_combo.addItems(['force', 'link_layers', 'link_sequence'])
+        self.field_modifier_combo.currentIndexChanged.connect(self._on_field_modifier_changed)
+        self.field_modifier_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        field_mod_row.addWidget(self.field_modifier_combo, 1)
+        field_layout.addLayout(field_mod_row)
 
         self.field_scale_widget = SliderWidget(FIELD_SCALE_SLIDER)
         self.field_scale_widget.value_changed.connect(self._on_field_scale_changed)
@@ -1865,10 +1881,16 @@ class MainWindow(QMainWindow):
         self._broadcast_to_renderers({'cmd': 'SET_COLOR_MODE', 'color_mode': color_mode})
         self._render_all()
 
-    def _on_point_offset_changed(self):
-        """Handle point offset mode change."""
-        mode = self.point_offset_combo.currentText()
-        self._broadcast_to_renderers({'cmd': 'SET_POINT_OFFSET', 'mode': mode})
+    def _on_point_modifier_changed(self):
+        """Handle point modifier mode change."""
+        mode = self.point_modifier_combo.currentText()
+        self._broadcast_to_renderers({'cmd': 'SET_POINT_MODIFIER', 'mode': mode})
+        self._render_all()
+
+    def _on_field_modifier_changed(self):
+        """Handle field modifier mode change."""
+        mode = self.field_modifier_combo.currentText()
+        self._broadcast_to_renderers({'cmd': 'SET_FIELD_MODIFIER', 'mode': mode})
         self._render_all()
 
     def _on_norm_mode_changed(self):

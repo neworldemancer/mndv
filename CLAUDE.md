@@ -93,12 +93,16 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 
 | File | Status |
 |------|--------|
-| `tasks/completed/completed_20260223_label_mask_filter.md` | Done — Filter tab with per-label checkboxes |
-| `tasks/todo_3.7.2_release.md` | Partially open — Mac testing + pip packaging |
+| `tasks/todo_charge_percentile_filter.md` | **Open (priority 1)** — log-scale charge percentile range in Filter tab |
+| `tasks/todo_ux_polish.md` | Open (priority 2) — slider dbl-click reset, status bar, head hover/maximize |
+| `tasks/todo_dataset_generation_run.md` | Open (priority 3) — run ds generation for all trained models |
+| `tasks/todo_field_modifiers.md` | Partially done (priority 4) — `sub_layer0` done; test dataset + visual verify pending |
+| `tasks/todo_platforms_deployment.md` | Open (priority 5) — Mac test + pip packaging |
 | `tasks/todo_synth_dataset_viz.md` | Open — diagnostic plots for MuRS imports (scalar field, labels, sequence) |
-| `tasks/todo_field_modifiers.md` | Partially done — `sub_layer0` offset done; test dataset + docs pending; multi-field deferred |
 | `tasks/lessons.md` | Accumulated lessons from corrections |
 | `tasks/completed/` | Archived completed todos |
+| `tasks/completed/completed_20260426_field_links_modifier.md` | Done — `force`/`link_layers`/`link_sequence` field selector (v3.7.5) |
+| `tasks/completed/completed_20260223_label_mask_filter.md` | Done — Filter tab with per-label checkboxes |
 
 ## Skills
 

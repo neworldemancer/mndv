@@ -74,8 +74,11 @@ class Open3DRenderClient:
         self.point_size = 5.0
         self.is_perspective = True  # False for orthographic
         self.color_mode = 'point_id'
-        self.point_offset_mode = 'none'  # 'none' | 'sub_layer0'
+        self.point_modifier_mode = 'none'  # 'none' | 'sub_layer0'
         self._layer0_map: Optional[np.ndarray] = None  # per-point index of its layer-0 counterpart
+        self.field_modifier_mode = 'force'  # active field key: 'force' (stored) | 'link_layers' | 'link_sequence' (computed)
+        self._next_layer_map: Optional[np.ndarray] = None  # per-point index of its layer-(l+1) counterpart; last layer maps to self
+        self._next_seq_map: Optional[np.ndarray] = None  # per-point index of its seq-(s+1) counterpart; last seq pos maps to self
 
         # Field visualization
         self.show_field = False
@@ -275,15 +278,36 @@ class Open3DRenderClient:
             xyz: Nx3 array of point positions
             colors: Nx3 array of RGB colors (0-1 range) or
              dict(str, Nx3 array of RGB colors), optional
-            field: Nx3 array of field vectors, optional
+            field: Nx3 array of field vectors, or dict[str, Nx3 array]; optional.
+                Dict form is forward-compatible with named fields routed from ds generation.
+                Single array is treated as {'default': field}.
         """
         if self.scene is None:
             return False
 
         # Compute per-point layer-0 offset before masking (map built at load time from labels)
         offset_xyz = None
-        if self.point_offset_mode == 'sub_layer0' and self._layer0_map is not None:
+        if self.point_modifier_mode == 'sub_layer0' and self._layer0_map is not None:
             offset_xyz = xyz[self._layer0_map]
+
+        # Build named-field dict (accept ndarray for back-compat, dict for forward-compat).
+        # A bare ndarray is wrapped as {'force': arr} — the stored model output vector field.
+        if isinstance(field, dict):
+            field_dict = dict(field)
+        elif field is not None:
+            field_dict = {'force': field}
+        else:
+            field_dict = {}
+        # Add computed link fields from positions if maps are available
+        if self._next_layer_map is not None:
+            field_dict['link_layers'] = xyz[self._next_layer_map] - xyz
+        if self._next_seq_map is not None:
+            field_dict['link_sequence'] = xyz[self._next_seq_map] - xyz
+
+        # Select active field by modifier mode; fall back to first available if key missing
+        active_field = field_dict.get(self.field_modifier_mode)
+        if active_field is None and field_dict:
+            active_field = next(iter(field_dict.values()))
 
         # Apply point mask (subset to visible indices)
         m = self._point_mask
@@ -291,8 +315,8 @@ class Open3DRenderClient:
             xyz = xyz[m]
             if colors is not None:
                 colors = {k: v[m] for k, v in colors.items()} if isinstance(colors, dict) else colors[m]
-            if field is not None:
-                field = field[m]
+            if active_field is not None:
+                active_field = active_field[m]
             if offset_xyz is not None:
                 offset_xyz = offset_xyz[m]
 
@@ -319,8 +343,8 @@ class Open3DRenderClient:
 
             self.cloud.colors = o3d.utility.Vector3dVector(selected_colors)
 
-            if field is not None:
-                self.cloud.normals = o3d.utility.Vector3dVector(field)
+            if active_field is not None:
+                self.cloud.normals = o3d.utility.Vector3dVector(active_field)
 
             self.scene.add_geometry("cloud", self.cloud, self.material)
 
@@ -686,7 +710,8 @@ class Open3DRenderClient:
         self._dispatcher.register('SET_FIELD_COLOR', self._cmd_set_field_color)
         self._dispatcher.register('SET_FIELD_LINE_WIDTH', self._cmd_set_field_line_width)
         self._dispatcher.register('SET_COLOR_MODE', self._cmd_set_color_mode)
-        self._dispatcher.register('SET_POINT_OFFSET', self._cmd_set_point_offset)
+        self._dispatcher.register('SET_POINT_MODIFIER', self._cmd_set_point_modifier)
+        self._dispatcher.register('SET_FIELD_MODIFIER', self._cmd_set_field_modifier)
         self._dispatcher.register('SET_RENDERING', self._cmd_set_rendering)
         self._dispatcher.register('RESIZE', self._cmd_resize)
         self._dispatcher.register('RENDER', self._cmd_render)
@@ -707,20 +732,56 @@ class Open3DRenderClient:
         try:
             frame_count = self.frame_manager.load_from_file(file_path)
 
-            # Build layer-0 map from nd.pkl (dataset dir is two levels up from frames file)
+            # Build layer-0, next-layer, and next-seq maps from nd.pkl (dataset dir is two levels up from frames file)
             nd_path = file_path.parent.parent / 'nd.pkl'
             self._layer0_map = None
+            self._next_layer_map = None
+            self._next_seq_map = None
             if nd_path.exists():
                 with open(nd_path, 'rb') as f:
                     nd = pickle.load(f)
                 labels = nd.get('labels', {})
                 if 'layer_idx' in labels:
                     layer_idx = np.asarray(labels['layer_idx'])
+                    layers_sorted = np.sort(np.unique(layer_idx))
+
+                    # Layer-0 map: every point → its layer-0 counterpart
                     layer0_indices = np.where(layer_idx == 0)[0]
                     layer0_map = np.empty(len(layer_idx), dtype=np.intp)
-                    for l in np.unique(layer_idx):
+                    for l in layers_sorted:
                         layer0_map[layer_idx == l] = layer0_indices
                     self._layer0_map = layer0_map
+
+                    # Next-layer map: layer-l point → its layer-(l+1) counterpart
+                    # Last layer maps to itself (zero displacement); same within-layer
+                    # ordering assumption as _layer0_map.
+                    next_layer_map = np.arange(len(layer_idx), dtype=np.intp)
+                    for i in range(len(layers_sorted) - 1):
+                        cur_l = layers_sorted[i]
+                        next_l = layers_sorted[i + 1]
+                        next_indices = np.where(layer_idx == next_l)[0]
+                        cur_mask = (layer_idx == cur_l)
+                        if cur_mask.sum() == len(next_indices):
+                            next_layer_map[cur_mask] = next_indices
+                    self._next_layer_map = next_layer_map
+
+                if 'seq_pos' in labels:
+                    # Next-seq map: seq-s point → its seq-(s+1) counterpart (within the
+                    # same layer & sample). Last seq position maps to itself (zero
+                    # displacement). Same within-seq ordering assumption: points sharing a
+                    # seq_pos value are stored in matching (layer, sample) order across
+                    # seq positions.
+                    seq_pos = np.asarray(labels['seq_pos'])
+                    seqs_sorted = np.sort(np.unique(seq_pos))
+                    next_seq_map = np.arange(len(seq_pos), dtype=np.intp)
+                    for i in range(len(seqs_sorted) - 1):
+                        cur_s = seqs_sorted[i]
+                        next_s = seqs_sorted[i + 1]
+                        next_indices = np.where(seq_pos == next_s)[0]
+                        cur_mask = (seq_pos == cur_s)
+                        if cur_mask.sum() == len(next_indices):
+                            next_seq_map[cur_mask] = next_indices
+                    self._next_seq_map = next_seq_map
 
             # Set initial points from first frame
             frame = self.frame_manager.current_frame
@@ -809,10 +870,17 @@ class Open3DRenderClient:
         self._dirty.set_dirty('frame')
         return {'ok': True}
 
-    def _cmd_set_point_offset(self, request: Dict) -> Dict:
-        """Switch point offset mode."""
-        self.point_offset_mode = request.get('mode', 'none')
-        self.log.info(f"Point offset mode set to: {self.point_offset_mode}")
+    def _cmd_set_point_modifier(self, request: Dict) -> Dict:
+        """Switch point modifier mode (e.g. 'none', 'sub_layer0')."""
+        self.point_modifier_mode = request.get('mode', 'none')
+        self.log.info(f"Point modifier mode set to: {self.point_modifier_mode}")
+        self._dirty.set_dirty('frame')
+        return {'ok': True}
+
+    def _cmd_set_field_modifier(self, request: Dict) -> Dict:
+        """Select which named/derived field is shown (e.g. 'force', 'link_layers', 'link_sequence')."""
+        self.field_modifier_mode = request.get('mode', 'force')
+        self.log.info(f"Field modifier mode set to: {self.field_modifier_mode}")
         self._dirty.set_dirty('frame')
         return {'ok': True}
 

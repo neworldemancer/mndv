@@ -17,7 +17,8 @@
 | `SET_POINT_SIZE` | `size` (float) | Set point size (UI value ÷ 15) |
 | `SET_COLOR_MODE` | `color_mode` (str) | Switch active color mode |
 | `SET_POINT_MASK` | `indices` (hex int32 bytes, or null) | Restrict visible points by index array |
-| `SET_POINT_OFFSET` | `mode` (str: `'none'` \| `'sub_layer0'`) | Subtract layer-0 position from each point at render time |
+| `SET_POINT_MODIFIER` | `mode` (str: `'none'` \| `'sub_layer0'`) | Apply per-point modifier at render time. `'sub_layer0'`: subtract layer-0 position from each point |
+| `SET_FIELD_MODIFIER` | `mode` (str: field key, e.g. `'force'` \| `'link_layers'` \| `'link_sequence'`) | Select active vector field by key. `'force'` = stored model output field; `'link_layers'` = `R[l+1] − R[l]` per point (last layer → zero); `'link_sequence'` = `R[s+1] − R[s]` per point (last seq pos → zero). Future: keys driven by named-field dict from ds generation |
 | `SET_SHOW_FIELD` | `show` (bool) | Toggle vector field display |
 | `SET_FIELD_SCALE` | `scale` (float) | Set field vector line length |
 | `SET_FIELD_COLOR` | `color` (float 0-1, grayscale) | Set field vector line color |

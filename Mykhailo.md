@@ -35,10 +35,15 @@ In a nutshell, NDV allows to see N-dimensional point clouds through animated (2+
 - **Quality-focused** - Push back on my mistakes and I'll push back on yours - for common good
 - **Celebrates wins** - Good work deserves recognition
 
-## Current Intent (v3.7 Release - Feb 2026)
+## Current Intent (v3.7 conclusion — Apr 2026)
 
-Building NDV Display: a multi-representation (several "heads") N-dimensional point cloud visualizer using PyQt6 + Open3D + datatour projections.
-Goal is to explore high-dimensional data through animated 3D projections simultaneously in multiple representation heads.
+**Wrapping up the project.** NDV Display is functionally complete; remaining work is
+finishing the visualization (inter-layer field modifier), running dataset generation
+for all trained models, and tidying the release.
+
+Core system: multi-representation N-dimensional point cloud visualizer (PyQt6 + Open3D +
+datatour projections) — animates high-dimensional data through simultaneous 3D projections
+across multiple representation heads.
 
 ## Philosophy on Collaboration
 
@@ -58,11 +63,20 @@ If yes, the rest is implementation details.
 - **Enjoy the work** - This should be satisfying for both of us
 
 
-## Current Goals
+## Current Goals (Apr 2026 — conclusion sprint)
 
-NDV Display v3.7.2 patch - see `todo_3.7.2_release.md` for details:
-- Test on Mac and workstation
-- Package for distribution (pip) via CI in GitHub Actions
+Priority order:
+1. **Charge percentile filter** (`todo_charge_percentile_filter.md`) — log-scale `from`/`to` range in Filter tab
+2. **UX polish** (`todo_ux_polish.md`) — slider double-click reset, status bar, head hover, head maximize/restore
+3. **Dataset generation run** (`todo_dataset_generation_run.md`) — generate NDV datasets for all trained models
+4. **Field modifiers verification** (`todo_field_modifiers.md`) — test-vector dataset + `sub_layer0` visual confirm
+5. **Platforms / deployment** (`todo_platforms_deployment.md`) — Mac test + pip packaging
+
+**Recently shipped (v3.7.5):** Field selector — `force` / `link_layers` / `link_sequence` —
+see `tasks/completed/completed_20260426_field_links_modifier.md`.
+
+**My role:** domain expertise, model/dataset ownership, final verification
+**Claude's role:** implementation, coding, documentation — lead dev execution
 ---
 
 

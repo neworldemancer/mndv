@@ -79,10 +79,15 @@ docs/
 
 ```
 tasks/
-  lessons.md                # Accumulated lessons from corrections (AI self-improvement)
-  completed/completed_20260223_label_mask_filter.md # Filter tab implementation (completed)
-  todo_zmq_client_id.md     # ZMQ client ID fix (completed)
-  todo_3.7.2_release.md     # v3.7.2 release checklist
+  lessons.md                            # Accumulated lessons from corrections (AI self-improvement)
+  todo_charge_percentile_filter.md      # Log-scale charge percentile filter in Filter tab
+  todo_ux_polish.md                     # Slider dbl-click reset, status bar, head hover/maximize
+  todo_dataset_generation_run.md        # Run ds generation for all trained models
+  todo_field_modifiers.md               # Field offset modifiers (sub_layer0 done; verify pending)
+  todo_platforms_deployment.md          # Mac test + pip packaging
+  todo_synth_dataset_viz.md             # Diagnostic plots for MuRS imports
+  todo_image_transfer_encoding.md       # (legacy)
+  completed/                            # Archived completed todos (completed_YYYYMMDD_*.md)
 ```
 
 ## Claude Skills (slash commands)

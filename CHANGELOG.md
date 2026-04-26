@@ -6,12 +6,49 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.5  | 2026-04-26 | Field selector with link-layers / link-sequence modifiers; client field-dict groundwork |
+| v3.7.4  | 2026-04-09 | Point offset mode (`sub_layer0`), synthetic test dataset |
 | v3.7.3  | 2026-02-23 | ZMQ thread-safety, client ID fix, first-render fix |
 | v3.7.2  | 2026-02-14 | Code modularization, common zoom, bug fixes |
 | v3.7.1  | 2026-02-11 | Structured datasets, display clients, improved UX |
 | v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
 | v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
 | v3.6.0  | 2026-01-20 | ZMQ client-server architecture |
+
+---
+
+## [v3.7.5] - 2026-04-26
+
+### Changed
+- **Renamed** `SET_POINT_OFFSET` → `SET_POINT_MODIFIER` (and `point_offset_mode` →
+  `point_modifier_mode`, UI label "Offset:" → "Modifier:") — symmetric with the new
+  `SET_FIELD_MODIFIER`. Mode values unchanged (`'none'`, `'sub_layer0'`).
+
+### Added
+- **Field selector** — new "Field:" dropdown in the Vector Field panel choosing which
+  named vector field is rendered. Options:
+  - `force` — the stored model output field (default)
+  - `link_layers` — computed at render time as `R[l+1] − R[l]` per point (displacement
+    to the layer-(l+1) counterpart). Makes layer-to-layer movement of representations
+    directly visible. Last layer maps to itself (zero vector).
+  - `link_sequence` — computed at render time as `R[s+1] − R[s]` per point (displacement
+    to the seq-position-(s+1) counterpart, within the same layer & sample). Makes
+    sequence-axis structure directly visible. Last seq position maps to itself (zero).
+  - Client builds `_next_layer_map` (from `layer_idx`) and `_next_seq_map` (from
+    `seq_pos`) index arrays on frame load, using the same per-key mask convention as
+    `_layer0_map` (no axis-order assumption).
+  - Computed at render time from raw positions; orthogonal to point offset
+    (`sub_layer0` composes correctly with link fields — displacement vectors are
+    invariant under the layer-0 subtraction).
+  - Use the existing "Show Field" checkbox to toggle visibility — selector picks WHICH field.
+  - New ZMQ command `SET_FIELD_MODIFIER {mode}` (mode = field key) synced to all clients
+    including late joiners.
+- **Client-side named-field dict** — `set_points()` now accepts `field` as either an
+  `Nx3` ndarray (auto-wrapped as `{'force': arr}`) or a `dict[str, ndarray]`. Internal
+  selection by modifier mode; falls back to first available field if requested key is
+  missing. Forward-compatible: a future ds-generation iteration can route named field
+  dicts through the pipeline (and the dropdown can be populated from dict keys) without
+  client refactor.
 
 ---
 
