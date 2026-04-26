@@ -70,6 +70,7 @@ class SliderConfig:
     command: str
     command_param: str
     display_suffix: str = ""
+    log_scale: bool = False  # if True, display/send = 10**(slider_value / divisor)
 
 
 # Point Cloud Sliders
@@ -87,17 +88,20 @@ POINT_SIZE_SLIDER = SliderConfig(
 )
 
 # Field Visualization Sliders
+# Field scale: log10 mapping. divisor=100 → each integer step = 0.01 dex (~2.3%).
+# Range -350..+180 spans ~3.16e-4 .. ~63x; default 0 = 1.00x (double-click resets).
 FIELD_SCALE_SLIDER = SliderConfig(
     name='field_scale',
     label='Field Scale:',
-    slider_min=1,
-    slider_max=200,
-    slider_default=10,
+    slider_min=-350,
+    slider_max=180,
+    slider_default=0,
     display_divisor=100.0,
     send_divisor=100.0,
-    display_format="{value:.2f}x",
+    display_format="{value:.4g}x",
     command='SET_FIELD_SCALE',
     command_param='size',
+    log_scale=True,
 )
 
 FIELD_COLOR_SLIDER = SliderConfig(

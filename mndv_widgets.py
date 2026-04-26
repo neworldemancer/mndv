@@ -19,71 +19,95 @@ from PyQt6.QtGui import QIntValidator
 from mndv_constants import SliderConfig
 
 
+class DoubleClickResetSlider(QSlider):
+    """QSlider that resets to a stored default value on double-click."""
+
+    def __init__(self, orientation, default_value: int, parent: Optional[QWidget] = None):
+        super().__init__(orientation, parent)
+        self._default_value = default_value
+
+    def mouseDoubleClickEvent(self, event):
+        # Reset to default — fires valueChanged so listeners stay in sync
+        self.setValue(self._default_value)
+        event.accept()
+
+
 class SliderWidget(QWidget):
     """A slider widget with label and value display.
-    
+
     Created from a SliderConfig, handles value formatting and change callbacks.
-    
+    Supports linear or log10 mapping (via SliderConfig.log_scale): when log_scale
+    is True, displayed/sent value = 10**(slider_value / divisor).
+
     Signals:
-        value_changed(float): Emitted when slider value changes (after divisor applied)
+        value_changed(float): Emitted when slider value changes (after mapping applied)
     """
-    
+
     value_changed = pyqtSignal(float)
-    
+
     def __init__(self, config: SliderConfig, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.config = config
         self._setup_ui()
-        
+
+    def _decode(self, slider_value: int, divisor: float) -> float:
+        """Map raw integer slider value to a real-valued display/send number."""
+        raw = slider_value / divisor
+        if getattr(self.config, 'log_scale', False):
+            return 10.0 ** raw
+        return raw
+
     def _setup_ui(self):
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         self.setLayout(layout)
-        
+
         # Label
         layout.addWidget(QLabel(self.config.label))
-        
-        # Slider
-        self.slider = QSlider(Qt.Orientation.Horizontal)
+
+        # Slider — double-click resets to default
+        self.slider = DoubleClickResetSlider(
+            Qt.Orientation.Horizontal, self.config.slider_default
+        )
         self.slider.setRange(self.config.slider_min, self.config.slider_max)
         self.slider.setValue(self.config.slider_default)
         self.slider.valueChanged.connect(self._on_value_changed)
         layout.addWidget(self.slider)
-        
+
         # Value display label
-        initial_display = self.config.slider_default / self.config.display_divisor
+        initial_display = self._decode(self.config.slider_default, self.config.display_divisor)
         self.value_label = QLabel(self._format_display(initial_display))
         layout.addWidget(self.value_label)
-        
+
     def _format_display(self, value: float) -> str:
         """Format value for display using config format string."""
         return self.config.display_format.format(value=value)
-    
+
     def _on_value_changed(self, slider_value: int):
         """Handle slider value change."""
-        display_value = slider_value / self.config.display_divisor
-        send_value = slider_value / self.config.send_divisor
-        
+        display_value = self._decode(slider_value, self.config.display_divisor)
+        send_value = self._decode(slider_value, self.config.send_divisor)
+
         self.value_label.setText(self._format_display(display_value))
         self.value_changed.emit(send_value)
-        
+
     def value(self) -> int:
         """Get current slider value (raw integer)."""
         return self.slider.value()
-    
+
     def setValue(self, value: int):
         """Set slider value (raw integer)."""
         self.slider.setValue(value)
-        
+
     def setEnabled(self, enabled: bool):
         """Enable or disable the slider."""
         self.slider.setEnabled(enabled)
         self.value_label.setEnabled(enabled)
-        
+
     def get_send_value(self) -> float:
-        """Get current value ready for sending (after send_divisor applied)."""
-        return self.slider.value() / self.config.send_divisor
+        """Get current value ready for sending (after mapping applied)."""
+        return self._decode(self.slider.value(), self.config.send_divisor)
 
 
 def create_slider_group(

@@ -1,39 +1,35 @@
 # UX Polish
 
-**Status**: Open
+**Status**: Partially done — items 1-4 shipped in v3.7.7; item 5 deferred
 **Priority**: Medium — quality-of-life for v3.7.x release
 
 Small interaction improvements gathered before release.
 
 ---
 
-## 1. Field Scale slider — double-click to reset
+## 1. Field Scale slider — double-click to reset  *(done v3.7.7)*
 
-- Double-click on the Field Scale slider (or its label) → set value to `1.00x`
-- Implementation: subclass/intercept `mouseDoubleClickEvent` on the `SliderWidget`
-  used by `FIELD_SCALE_SLIDER` (or all sliders, with reset = `slider_default`)
+- Generalized to **all sliders**: every `SliderWidget` resets to `slider_default`
+  on double-click via the new `DoubleClickResetSlider` subclass.
 
-## 2. Field Scale slider — expand range by 1.5 orders of magnitude
+## 2. Field Scale slider — expand range, log mapping  *(done v3.7.7)*
 
-- Current: `slider_min=1, slider_max=200, divisor=100` → 0.01x … 2.00x
-- New: extend upper end by ~1.5 decades (factor ~31.6) → roughly 0.01x … 60x
-- Confirm with user: symmetric extension on both ends, or upper-only?
-- Likely better to switch the slider to a log mapping so resolution stays usable
-  across the wider range — confirm
+- `SliderConfig` gained a `log_scale: bool` flag → `display = 10**(slider_value / divisor)`.
+- `FIELD_SCALE_SLIDER`: `slider_min=-350, slider_max=180, slider_default=0,
+  display_divisor=100, log_scale=True` → range `~3.16e-4x … ~63x`, default `1.00x`,
+  symmetric around the neutral 1.0x.
 
-## 3. Status bar in main window
+## 3. Status bar in main window  *(done v3.7.7)*
 
-- Add a `QStatusBar` to the main `mndv.py` window (`self.statusBar()`)
-- Default text: idle / project version
+- `statusBar()` added; initialized to a default `Ready – ...` message.
 
-## 4. Head identification on hover
+## 4. Head identification on hover  *(done v3.7.7)*
 
-- When the mouse enters a head's viewport widget, the status bar shows which head
-  it is (e.g., `Head 2 / 4 — head_renderer-0001`)
-- Implementation: `enterEvent` / `leaveEvent` on each viewport widget → update
-  status bar via signal back to the main window
+- `ViewportWidget.hover_entered` / `hover_left` signals (PyQt) emit `client_id`;
+  main window writes `Head N / total  (head_renderer-NNNN)` while hovered, restores
+  default on leave.
 
-## 5. Head display — double-click to maximize
+## 5. Head display — double-click to maximize  *(deferred)*
 
 - Double-click on a head's display widget:
   - Expand it to fill the entire heads block (covering siblings)

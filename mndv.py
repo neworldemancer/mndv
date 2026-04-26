@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QLineEdit, QFileDialog, QSizePolicy, QDialog,
                              QListWidget, QListWidgetItem, QDialogButtonBox,
                              QSpinBox, QFormLayout, QFrame, QScrollArea)
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QPixmap, QImage, QIntValidator, QIcon
 
 import yaml
@@ -282,6 +282,9 @@ class DatasetDialog(QDialog):
 class ViewportWidget(QLabel):
     """Widget for displaying rendered images from a client."""
 
+    hover_entered = pyqtSignal(int)  # emits client_id when mouse enters
+    hover_left = pyqtSignal(int)     # emits client_id when mouse leaves
+
     def __init__(self, client_id, config=None, parent=None):
         super().__init__(parent)
         self.client_id = client_id
@@ -471,6 +474,14 @@ class ViewportWidget(QLabel):
         if self.on_scale_changed:
             self.on_scale_changed(self.client_id, self.camera_distance)
 
+    def enterEvent(self, event):
+        self.hover_entered.emit(self.client_id)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.hover_left.emit(self.client_id)
+        super().leaveEvent(event)
+
     def resizeEvent(self, event):
         """Handle resize - debounce and notify client."""
         super().resizeEvent(event)
@@ -597,6 +608,10 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self.grid_widget, 3)
         main_layout.addWidget(control_panel, 1)
 
+        # Status bar — shows hovered head (and other transient info)
+        self._status_default = "Ready - click Generate to spawn clients"
+        self.statusBar().showMessage(self._status_default)
+
         # Start ZMQ server only (no clients yet)
         self.zmq_thread.start()
         log.info(" Ready - click Generate to spawn clients")
@@ -702,6 +717,8 @@ class MainWindow(QMainWindow):
             vp = ViewportWidget(i, config=self.config)
             vp.send_command = self._send_command
             vp.on_scale_changed = self._on_viewport_scale_changed
+            vp.hover_entered.connect(self._on_viewport_hover_entered)
+            vp.hover_left.connect(self._on_viewport_hover_left)
             self.viewports.append(vp)
             row, col = i // grid_cols, i % grid_cols
             self.grid_layout.addWidget(vp, row, col)
@@ -1663,6 +1680,15 @@ class MainWindow(QMainWindow):
                 vp.camera_distance = distance
                 vp._camera_dirty = True
                 vp.request_render()
+
+    def _on_viewport_hover_entered(self, client_id):
+        """Show hovered head identity in the status bar."""
+        n = len(self.viewports)
+        self.statusBar().showMessage(f"Head {client_id} / {n - 1}  (head_renderer-{client_id:04d})")
+
+    def _on_viewport_hover_left(self, client_id):
+        """Restore default status bar message when hover leaves a viewport."""
+        self.statusBar().showMessage(self._status_default)
 
     def _on_show_field_changed(self, state):
         """Handle show field checkbox."""

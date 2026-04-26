@@ -6,6 +6,7 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.7  | 2026-04-26 | UX polish: slider double-click reset, log-mapped Field Scale, status bar with head hover |
 | v3.7.6  | 2026-04-26 | Charge percentile range filter (per head, log-tail, signed q or \|q\|); `swap` point modifier |
 | v3.7.5  | 2026-04-26 | Field selector with link-layers / link-sequence modifiers; client field-dict groundwork |
 | v3.7.4  | 2026-04-09 | Point offset mode (`sub_layer0`), synthetic test dataset |
@@ -15,6 +16,30 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 | v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
 | v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
 | v3.6.0  | 2026-01-20 | ZMQ client-server architecture |
+
+---
+
+## [v3.7.7] - 2026-04-26
+
+### Added
+- **Slider double-click reset** — every `SliderWidget` now resets to its
+  `slider_default` on double-click of the slider track/handle. Backed by a tiny
+  `DoubleClickResetSlider` subclass so the behavior is uniform across all sliders
+  with no per-call wiring.
+- **Log-mapped Field Scale** — `FIELD_SCALE_SLIDER` switched to a log10 mapping
+  symmetric around `1.00x`. New range ≈ `3.16e-4x … 63x` (~5.3 decades; ±~3.5/+1.8
+  dex from neutral), default `1.00x`. `SliderConfig.log_scale` flag drives a
+  `display = 10**(slider_value / divisor)` mapping inside `SliderWidget`.
+- **Status bar** — main window now exposes `statusBar()`. Default message reflects
+  startup state.
+- **Head hover identification** — moving the cursor over a viewport shows
+  `Head N / total  (head_renderer-NNNN)` in the status bar; leaving restores the
+  default. `ViewportWidget.hover_entered` / `hover_left` signals are wired in
+  `_rebuild_viewport_grid`.
+
+### Deferred
+- Head double-click maximize/restore — captured in `tasks/todo_ux_polish.md` for
+  the next pass.
 
 ---
 
