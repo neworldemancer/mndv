@@ -80,6 +80,8 @@ docs/
 ```
 tasks/
   lessons.md                            # Accumulated lessons from corrections (AI self-improvement)
+  todo_batch_splitting.md               # Slice MuRS imports into per-batch dataset folders (b000/, b001/, ...)
+  todo_display_types_spec.md            # Per-display-client role + load contract (head_renderer, image_display)
   todo_dataset_generation_run.md        # Run ds generation for all trained models
   todo_field_modifiers.md               # Field offset modifiers (sub_layer0 done; verify pending)
   todo_platforms_deployment.md          # Mac test + pip packaging

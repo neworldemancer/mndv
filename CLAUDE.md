@@ -93,9 +93,11 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 
 | File | Status |
 |------|--------|
-| `tasks/todo_dataset_generation_run.md` | **Open (priority 1)** — run ds generation for all trained models |
-| `tasks/todo_field_modifiers.md` | Partially done (priority 2) — `sub_layer0` done; test dataset + visual verify pending |
-| `tasks/todo_platforms_deployment.md` | Open (priority 3) — Mac test + pip packaging |
+| `tasks/todo_batch_splitting.md` | **Open (priority 1)** — slice MuRS imports into per-batch dataset folders; blocks dataset run |
+| `tasks/todo_display_types_spec.md` | **Open (priority 1)** — spec the role + load contract per display client; informs batch splitting |
+| `tasks/todo_dataset_generation_run.md` | Open (priority 2) — run ds generation for all trained models |
+| `tasks/todo_field_modifiers.md` | Partially done (priority 3) — `sub_layer0` done; test dataset + visual verify pending |
+| `tasks/todo_platforms_deployment.md` | Open (priority 4) — Mac test + pip packaging |
 | `tasks/todo_synth_dataset_viz.md` | Open — diagnostic plots for MuRS imports (scalar field, labels, sequence) |
 | `tasks/lessons.md` | Accumulated lessons from corrections |
 | `tasks/completed/` | Archived completed todos |
