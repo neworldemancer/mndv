@@ -74,9 +74,9 @@ class Open3DRenderClient:
         self.point_size = 5.0
         self.is_perspective = True  # False for orthographic
         self.color_mode = 'point_id'
-        self.point_modifier_mode = 'none'  # 'none' | 'sub_layer0'
+        self.point_modifier_mode = 'none'  # 'none' | 'sub_layer0' | 'swap' (xyz↔force)
         self._layer0_map: Optional[np.ndarray] = None  # per-point index of its layer-0 counterpart
-        self.field_modifier_mode = 'force'  # active field key: 'force' (stored) | 'link_layers' | 'link_sequence' (computed)
+        self.field_modifier_mode = 'force'  # 'force' (stored) | 'link_layers' | 'link_sequence' (computed)
         self._next_layer_map: Optional[np.ndarray] = None  # per-point index of its layer-(l+1) counterpart; last layer maps to self
         self._next_seq_map: Optional[np.ndarray] = None  # per-point index of its seq-(s+1) counterpart; last seq pos maps to self
 
@@ -285,11 +285,6 @@ class Open3DRenderClient:
         if self.scene is None:
             return False
 
-        # Compute per-point layer-0 offset before masking (map built at load time from labels)
-        offset_xyz = None
-        if self.point_modifier_mode == 'sub_layer0' and self._layer0_map is not None:
-            offset_xyz = xyz[self._layer0_map]
-
         # Build named-field dict (accept ndarray for back-compat, dict for forward-compat).
         # A bare ndarray is wrapped as {'force': arr} — the stored model output vector field.
         if isinstance(field, dict):
@@ -298,16 +293,29 @@ class Open3DRenderClient:
             field_dict = {'force': field}
         else:
             field_dict = {}
-        # Add computed link fields from positions if maps are available
-        if self._next_layer_map is not None:
-            field_dict['link_layers'] = xyz[self._next_layer_map] - xyz
-        if self._next_seq_map is not None:
-            field_dict['link_sequence'] = xyz[self._next_seq_map] - xyz
 
-        # Select active field by modifier mode; fall back to first available if key missing
-        active_field = field_dict.get(self.field_modifier_mode)
-        if active_field is None and field_dict:
-            active_field = next(iter(field_dict.values()))
+        # 'swap' point modifier: render the stored field as positions and the original
+        # positions as the arrows (literal swap of coords ↔ field values). Field selector
+        # is bypassed in this mode — the original xyz becomes the rendered arrows.
+        if self.point_modifier_mode == 'swap' and 'force' in field_dict:
+            swapped_xyz = np.asarray(field_dict['force'])
+            active_field = xyz
+            xyz = swapped_xyz
+        else:
+            # Add computed link fields from positions if maps are available
+            if self._next_layer_map is not None:
+                field_dict['link_layers'] = xyz[self._next_layer_map] - xyz
+            if self._next_seq_map is not None:
+                field_dict['link_sequence'] = xyz[self._next_seq_map] - xyz
+            # Select active field by modifier mode; fall back to first available if key missing
+            active_field = field_dict.get(self.field_modifier_mode)
+            if active_field is None and field_dict:
+                active_field = next(iter(field_dict.values()))
+
+        # Compute per-point layer-0 offset on xyz before masking
+        offset_xyz = None
+        if self.point_modifier_mode == 'sub_layer0' and self._layer0_map is not None:
+            offset_xyz = xyz[self._layer0_map]
 
         # Apply point mask (subset to visible indices)
         m = self._point_mask

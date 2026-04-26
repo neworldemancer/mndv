@@ -6,7 +6,7 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
-| v3.7.6  | 2026-04-26 | Charge percentile range filter (per head, log-tail, signed q or \|q\|) |
+| v3.7.6  | 2026-04-26 | Charge percentile range filter (per head, log-tail, signed q or \|q\|); `swap` point modifier |
 | v3.7.5  | 2026-04-26 | Field selector with link-layers / link-sequence modifiers; client field-dict groundwork |
 | v3.7.4  | 2026-04-09 | Point offset mode (`sub_layer0`), synthetic test dataset |
 | v3.7.3  | 2026-02-23 | ZMQ thread-safety, client ID fix, first-render fix |
@@ -48,6 +48,12 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 ### Changed
 - Refactored `_compute_point_mask` into `_compute_label_visible_mask` (global) and
   `_compute_charge_visible_mask(head_idx)` (per head) for separation of concerns.
+
+### Added (point modifier)
+- **`swap` point modifier** — new option in the Modifier selector. Renders the stored
+  `'force'` field as point positions and the original positions as the arrows (literal
+  coords ↔ field swap), useful for "where does the force point to" visual inspection.
+  Bypasses the Field selector in this mode — the original xyz is the active arrows.
 
 ---
 

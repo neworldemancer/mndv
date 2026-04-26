@@ -463,7 +463,7 @@ class ViewportWidget(QLabel):
             self.camera_distance *= 0.9
         else:
             self.camera_distance *= 1.1
-        self.camera_distance = np.clip(self.camera_distance, 0.001, 300.0)
+        self.camera_distance = np.clip(self.camera_distance, 1e-5, 1e5)
 
         self._camera_dirty = True
         self.request_render()
@@ -1250,7 +1250,7 @@ class MainWindow(QMainWindow):
         modifier_row = QHBoxLayout()
         modifier_row.addWidget(QLabel("Modifier:"))
         self.point_modifier_combo = QComboBox()
-        self.point_modifier_combo.addItems(['none', 'sub_layer0'])
+        self.point_modifier_combo.addItems(['none', 'sub_layer0', 'swap'])
         self.point_modifier_combo.currentIndexChanged.connect(self._on_point_modifier_changed)
         self.point_modifier_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         modifier_row.addWidget(self.point_modifier_combo, 1)
