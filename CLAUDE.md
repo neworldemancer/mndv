@@ -93,14 +93,14 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 
 | File | Status |
 |------|--------|
-| `tasks/todo_charge_percentile_filter.md` | **Open (priority 1)** — log-scale charge percentile range in Filter tab |
-| `tasks/todo_ux_polish.md` | Open (priority 2) — slider dbl-click reset, status bar, head hover/maximize |
-| `tasks/todo_dataset_generation_run.md` | Open (priority 3) — run ds generation for all trained models |
-| `tasks/todo_field_modifiers.md` | Partially done (priority 4) — `sub_layer0` done; test dataset + visual verify pending |
-| `tasks/todo_platforms_deployment.md` | Open (priority 5) — Mac test + pip packaging |
+| `tasks/todo_ux_polish.md` | **Open (priority 1)** — slider dbl-click reset, status bar, head hover/maximize |
+| `tasks/todo_dataset_generation_run.md` | Open (priority 2) — run ds generation for all trained models |
+| `tasks/todo_field_modifiers.md` | Partially done (priority 3) — `sub_layer0` done; test dataset + visual verify pending |
+| `tasks/todo_platforms_deployment.md` | Open (priority 4) — Mac test + pip packaging |
 | `tasks/todo_synth_dataset_viz.md` | Open — diagnostic plots for MuRS imports (scalar field, labels, sequence) |
 | `tasks/lessons.md` | Accumulated lessons from corrections |
 | `tasks/completed/` | Archived completed todos |
+| `tasks/completed/completed_20260426_charge_percentile_filter.md` | Done — per-head log-tail charge percentile range with `\|q\|` toggle (v3.7.6) |
 | `tasks/completed/completed_20260426_field_links_modifier.md` | Done — `force`/`link_layers`/`link_sequence` field selector (v3.7.5) |
 | `tasks/completed/completed_20260223_label_mask_filter.md` | Done — Filter tab with per-label checkboxes |
 

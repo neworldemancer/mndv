@@ -49,6 +49,12 @@ Frame files are stored as: `datasets/{dsname}/frames_{id}/h{head}_{norm}.pkl`
 **What are "heads"?** Independent data groups displayed in separate viewports.
 Originally for multi-head attention; one head works fine for any Nd dataset.
 
+**Charges.** `heads[i]['charges']` is a `dict[str, ndarray(S)]` of optional per-point
+scalar fields (e.g., norm, energy). The Filter tab's "Charge percentile (per head)"
+range uses the **first** entry per head (`next(iter(charges.values()))`); each head's
+distribution is treated independently, and the slider operates on signed `q` by
+default or on `|q|` when "Range over |q|" is checked.
+
 ## Color Modes
 
 | Mode | Description |

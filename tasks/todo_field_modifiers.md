@@ -36,7 +36,7 @@ can be visually verified.
 - [ ] Call `create_nd_data(points_hsc=[pts], fields_hsc=[vecs], labels=labels)`
 - [ ] Save to `datasets/test_vectors/`
 - [ ] Load in the UI: confirm arrows tip at targets with `field_scale = 1.0`
-- [ ] Switch Offset → `sub_layer0`: confirm layer-0 points collapse to origin
+- [ ] Switch Modifier → `sub_layer0`: confirm layer-0 points collapse to origin
 - [ ] Add config entry under `"test_vectors"` in `datasets_config.yml`
 
 ---
@@ -45,10 +45,10 @@ can be visually verified.
 
 ### What was implemented (Apr 2026)
 
-**`SET_POINT_OFFSET` — client-side layer-0 subtraction**
+**`SET_POINT_MODIFIER` — client-side layer-0 subtraction** (renamed from `SET_POINT_OFFSET` in v3.7.5)
 
-- New ZMQ command `SET_POINT_OFFSET {mode: str}` — `'none'` | `'sub_layer0'`
-- Host (`mndv.py`): "Offset:" QComboBox in the Point Cloud group (between Color
+- ZMQ command `SET_POINT_MODIFIER {mode: str}` — `'none'` | `'sub_layer0'`
+- Host (`mndv.py`): "Modifier:" QComboBox in the Point Cloud group (between Color
   and Norm rows); broadcasts on change; synced to newly connecting clients via
   `_sync_all_settings_to_client()`
 - Client (`mndv_cli.py`):
@@ -61,12 +61,12 @@ can be visually verified.
   - In `set_points()`: offset computed on full xyz before mask is applied
     (`offset_xyz = xyz[self._layer0_map]`), then masked alongside xyz, then
     subtracted.
-  - `_cmd_set_point_offset()` handler sets `self.point_offset_mode`, marks
+  - `_cmd_set_point_modifier()` handler sets `self.point_modifier_mode`, marks
     frame dirty.
 
 ### Docs to update
 
-- [x] `docs/zmq_protocol.md` — add `SET_POINT_OFFSET` command entry
+- [x] `docs/zmq_protocol.md` — `SET_POINT_MODIFIER` command entry
 - [x] `CHANGELOG.md` — v3.7.4 entry
 
 ### Verify
@@ -114,8 +114,8 @@ QUERY_POINTS_NAMES → {}  →  {names: list[str]}
 
 | File | Change |
 |------|--------|
-| `mndv.py` | "Offset:" dropdown, `_on_point_offset_changed()`, sync in `_sync_all_settings_to_client()` |
-| `mndv_cli.py` | `point_offset_mode`, `_layer0_map`, offset in `set_points()`, `_cmd_set_point_offset()` |
+| `mndv.py` | "Modifier:" dropdown, `_on_point_modifier_changed()`, sync in `_sync_all_settings_to_client()` |
+| `mndv_cli.py` | `point_modifier_mode`, `_layer0_map`, offset in `set_points()`, `_cmd_set_point_modifier()` |
 | `generate_datasets.py` | *(Step 0 — pending)* test-vector synthetic generator |
-| `docs/zmq_protocol.md` | *(Step 5 — pending)* `SET_POINT_OFFSET` entry |
+| `docs/zmq_protocol.md` | `SET_POINT_MODIFIER` entry |
 | `CHANGELOG.md` | *(Step 5 — pending)* v3.7.x entry |

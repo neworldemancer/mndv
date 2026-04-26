@@ -124,6 +124,7 @@ from mndv_constants import (
     DEFAULT_PORT, DEFAULT_BACKGROUND,
     POINT_SIZE_SLIDER, FIELD_SCALE_SLIDER, FIELD_COLOR_SLIDER, FIELD_LINE_WIDTH_SLIDER,
     FRAME_INDEX_THROTTLE_MS, DEFAULT_N_POINTS,
+    CHARGE_SLIDER_MIN, CHARGE_SLIDER_MAX, CHARGE_SLIDER_DIVISOR,
 )
 
 N_POINTS = DEFAULT_N_POINTS
@@ -546,6 +547,11 @@ class MainWindow(QMainWindow):
         self._label_filter: dict = {}       # label_name -> set of visible int values
         self._label_checkboxes: dict = {}   # label_name -> {value: QCheckBox}
 
+        # Charge percentile filter state (Filter tab) — q in [0, 1]; full range = no filter
+        self._charge_q_lo: float = 0.0
+        self._charge_q_hi: float = 1.0
+        self._charge_use_abs: bool = False  # filter on |q| vs signed q
+
         # Dataset structure (v3.7+)
         self.current_ds_dir = None  # Current dataset directory
         self.current_frames_id = None  # Current frames_id for loaded frames
@@ -902,8 +908,8 @@ class MainWindow(QMainWindow):
         # Rendering settings
         self.zmq_thread.send_command(client_id, self._build_rendering_cmd())
 
-        # Point mask
-        self.zmq_thread.send_command(client_id, self._build_point_mask_cmd())
+        # Point mask (per-head)
+        self.zmq_thread.send_command(client_id, self._build_point_mask_cmd(client_id))
 
         # Point modifier mode
         self.zmq_thread.send_command(client_id, {
@@ -982,15 +988,15 @@ class MainWindow(QMainWindow):
         self._filter_layout.addStretch()
 
     def _on_show_all_clicked(self):
-        """Reset all label filters — show every point."""
+        """Reset all label filters and the charge percentile range — show every point."""
         for checkboxes in self._label_checkboxes.values():
             for cb in checkboxes.values():
                 cb.blockSignals(True)
                 cb.setChecked(True)
                 cb.blockSignals(False)
         self._label_filter = {}
-        self._send_point_mask()
-        self._render_all()
+        # Reset percentile too (also re-sends mask + re-renders)
+        self._reset_charge_percentile()
 
     def _set_all_checkboxes(self, checkboxes, checked):
         """Bulk check/uncheck a group of checkboxes then apply filter."""
@@ -1013,8 +1019,8 @@ class MainWindow(QMainWindow):
         self._send_point_mask()
         self._render_all()
 
-    def _compute_point_mask(self):
-        """Compute int32 index array of visible points, or None if all visible."""
+    def _compute_label_visible_mask(self):
+        """Compute global boolean visibility mask from label filter, or None if no constraint."""
         labels = (self.loaded_data or {}).get('labels') or {}
         if not labels or not self._label_filter:
             return None
@@ -1023,17 +1029,154 @@ class MainWindow(QMainWindow):
         for lname, label_arr in labels.items():
             if lname in self._label_filter:
                 visible &= np.isin(label_arr, list(self._label_filter[lname]))
+        return visible
+
+    def _compute_charge_visible_mask(self, head_idx):
+        """Compute per-head boolean visibility mask from charge percentile, or None if no constraint."""
+        # Full range = no filter
+        if self._charge_q_lo <= 0.0 and self._charge_q_hi >= 1.0:
+            return None
+        if self.loaded_data is None:
+            return None
+        heads = self.loaded_data.get('heads', [])
+        if not (0 <= head_idx < len(heads)):
+            return None
+        charges = heads[head_idx].get('charges', {})
+        if not charges:
+            return None
+        # Use the first (and typically only) named charge per head
+        charge_arr = np.asarray(next(iter(charges.values())))
+        if charge_arr.size == 0:
+            return None
+        # In abs mode, percentiles are taken over |q| so the range selects magnitude tails
+        ref = np.abs(charge_arr) if self._charge_use_abs else charge_arr
+        lo = np.quantile(ref, self._charge_q_lo)
+        hi = np.quantile(ref, self._charge_q_hi)
+        return (ref >= lo) & (ref <= hi)
+
+    def _compute_point_mask(self, head_idx):
+        """Compute int32 index array of visible points for head_idx, or None if all visible."""
+        label_visible = self._compute_label_visible_mask()
+        charge_visible = self._compute_charge_visible_mask(head_idx)
+
+        if label_visible is None and charge_visible is None:
+            return None
+        if label_visible is None:
+            visible = charge_visible
+        elif charge_visible is None:
+            visible = label_visible
+        else:
+            if len(label_visible) != len(charge_visible):
+                log.warning(f"Mask size mismatch for head {head_idx}: label={len(label_visible)}, charge={len(charge_visible)}")
+                return None
+            visible = label_visible & charge_visible
+
         return None if visible.all() else np.where(visible)[0].astype(np.int32)
 
-    def _build_point_mask_cmd(self):
-        """Build SET_POINT_MASK command dict from current filter state."""
-        mask = self._compute_point_mask()
+    def _build_point_mask_cmd(self, head_idx):
+        """Build SET_POINT_MASK command dict for a specific head."""
+        mask = self._compute_point_mask(head_idx)
         payload = mask.tobytes().hex() if mask is not None else None
         return {'cmd': 'SET_POINT_MASK', 'indices': payload}
 
     def _send_point_mask(self):
-        """Broadcast current point mask to all render clients."""
-        self._broadcast_to_renderers(self._build_point_mask_cmd())
+        """Send per-head point masks to all render clients."""
+        if self.loaded_data is None:
+            self._broadcast_to_renderers({'cmd': 'SET_POINT_MASK', 'indices': None})
+            return
+        n_heads = self.loaded_data.get('n_heads', 0)
+        for head_idx in range(n_heads):
+            self.zmq_thread.send_command(head_idx, self._build_point_mask_cmd(head_idx))
+
+    # --- charge percentile helpers ---
+
+    def _charge_slider_to_quantile(self, s: int) -> float:
+        """Map slider position s to quantile q on a smooth log-tail axis.
+
+        s = CHARGE_SLIDER_MIN → q = 10**(-MAX/DIVISOR)   (extreme low tail, e.g. 1e-8)
+        s = 0                 → q = 0.5                  (median)
+        s = CHARGE_SLIDER_MAX → q = 1 - 10**(-MAX/DIVISOR) (extreme high tail)
+
+        Linear in log10(q) on the low half and linear in log10(1-q) on the high
+        half, so a small step near the tails resolves a tiny quantile change while
+        steps near the median move smoothly through 0.5.
+        """
+        if s == 0:
+            return 0.5
+        half = float(CHARGE_SLIDER_MAX)  # symmetric range, |MIN| == MAX
+        log_half = np.log10(0.5)
+        log_tail = -CHARGE_SLIDER_MAX / CHARGE_SLIDER_DIVISOR
+        frac = abs(s) / half
+        log_val = log_half + frac * (log_tail - log_half)
+        if s < 0:
+            return float(10.0 ** log_val)
+        return float(1.0 - 10.0 ** log_val)
+
+    def _format_charge_pct(self, q: float) -> str:
+        """Render quantile q as a percentile string with extra precision in tails."""
+        if q <= 0:
+            return "0%"
+        if q >= 1:
+            return "100%"
+        if q < 1e-3:
+            return f"{q * 100:.2e}%"
+        if q > 1 - 1e-3:
+            return f"100 - {(1 - q) * 100:.2e}%"
+        return f"{q * 100:.4f}%"
+
+    def _apply_charge_bounds(self, lo_s: int, hi_s: int):
+        """Set both charge sliders to lo_s/hi_s and refresh quantile state + labels."""
+        self._charge_lo_slider.blockSignals(True)
+        self._charge_hi_slider.blockSignals(True)
+        self._charge_lo_slider.setValue(lo_s)
+        self._charge_hi_slider.setValue(hi_s)
+        self._charge_lo_slider.blockSignals(False)
+        self._charge_hi_slider.blockSignals(False)
+        self._charge_q_lo = self._charge_slider_to_quantile(lo_s)
+        self._charge_q_hi = self._charge_slider_to_quantile(hi_s)
+        self._charge_lo_label.setText(self._format_charge_pct(self._charge_q_lo))
+        self._charge_hi_label.setText(self._format_charge_pct(self._charge_q_hi))
+
+    def _on_charge_lo_changed(self, val):
+        # If lo passes hi, swap so the dragged value becomes the new upper bound.
+        hi_val = self._charge_hi_slider.value()
+        if val > hi_val:
+            self._apply_charge_bounds(hi_val, val)
+        else:
+            self._apply_charge_bounds(val, hi_val)
+
+    def _on_charge_hi_changed(self, val):
+        # If hi drops below lo, swap so the dragged value becomes the new lower bound.
+        lo_val = self._charge_lo_slider.value()
+        if val < lo_val:
+            self._apply_charge_bounds(val, lo_val)
+        else:
+            self._apply_charge_bounds(lo_val, val)
+
+    def _on_charge_released(self):
+        """Apply the percentile mask when the user finishes dragging."""
+        self._send_point_mask()
+        self._render_all()
+
+    def _on_charge_abs_toggled(self, checked: bool):
+        self._charge_use_abs = bool(checked)
+        # Quantile bounds are interpreted against a different reference — re-apply mask
+        self._send_point_mask()
+        self._render_all()
+
+    def _reset_charge_percentile(self):
+        self._charge_lo_slider.blockSignals(True)
+        self._charge_hi_slider.blockSignals(True)
+        self._charge_lo_slider.setValue(CHARGE_SLIDER_MIN)
+        self._charge_hi_slider.setValue(CHARGE_SLIDER_MAX)
+        self._charge_lo_slider.blockSignals(False)
+        self._charge_hi_slider.blockSignals(False)
+        self._charge_q_lo = 0.0
+        self._charge_q_hi = 1.0
+        self._charge_lo_label.setText(self._format_charge_pct(0.0))
+        self._charge_hi_label.setText(self._format_charge_pct(1.0))
+        self._send_point_mask()
+        self._render_all()
 
     def _create_control_panel(self):
         """Create control panel with tabs."""
@@ -1393,6 +1536,48 @@ class MainWindow(QMainWindow):
         tab4_layout = QVBoxLayout()
         tab4.setLayout(tab4_layout)
 
+        # Charge percentile range filter (per head, log-tail axis)
+        charge_group = QGroupBox("Charge percentile (per head)")
+        charge_layout = QVBoxLayout()
+        charge_group.setLayout(charge_layout)
+
+        self._charge_abs_checkbox = QCheckBox("Range over |q| (magnitude)")
+        self._charge_abs_checkbox.setChecked(False)
+        self._charge_abs_checkbox.toggled.connect(self._on_charge_abs_toggled)
+        charge_layout.addWidget(self._charge_abs_checkbox)
+
+        from_row = QHBoxLayout()
+        from_row.addWidget(QLabel("From:"))
+        self._charge_lo_label = QLabel(self._format_charge_pct(0.0))
+        from_row.addWidget(self._charge_lo_label, 1)
+        charge_layout.addLayout(from_row)
+
+        self._charge_lo_slider = QSlider(Qt.Orientation.Horizontal)
+        self._charge_lo_slider.setRange(CHARGE_SLIDER_MIN, CHARGE_SLIDER_MAX)
+        self._charge_lo_slider.setValue(CHARGE_SLIDER_MIN)
+        self._charge_lo_slider.valueChanged.connect(self._on_charge_lo_changed)
+        self._charge_lo_slider.sliderReleased.connect(self._on_charge_released)
+        charge_layout.addWidget(self._charge_lo_slider)
+
+        to_row = QHBoxLayout()
+        to_row.addWidget(QLabel("To:"))
+        self._charge_hi_label = QLabel(self._format_charge_pct(1.0))
+        to_row.addWidget(self._charge_hi_label, 1)
+        charge_layout.addLayout(to_row)
+
+        self._charge_hi_slider = QSlider(Qt.Orientation.Horizontal)
+        self._charge_hi_slider.setRange(CHARGE_SLIDER_MIN, CHARGE_SLIDER_MAX)
+        self._charge_hi_slider.setValue(CHARGE_SLIDER_MAX)
+        self._charge_hi_slider.valueChanged.connect(self._on_charge_hi_changed)
+        self._charge_hi_slider.sliderReleased.connect(self._on_charge_released)
+        charge_layout.addWidget(self._charge_hi_slider)
+
+        charge_reset_btn = QPushButton("Reset")
+        charge_reset_btn.clicked.connect(self._reset_charge_percentile)
+        charge_layout.addWidget(charge_reset_btn)
+
+        tab4_layout.addWidget(charge_group)
+
         show_all_btn = QPushButton("Show All")
         show_all_btn.clicked.connect(self._on_show_all_clicked)
         tab4_layout.addWidget(show_all_btn)
@@ -1726,7 +1911,15 @@ class MainWindow(QMainWindow):
         # Reset label filter and rebuild Filter tab
         self._label_filter = {}
         self._rebuild_filter_tab()
-        self._send_point_mask()  # Send null mask to clear any previous mask on clients
+        # Reset charge percentile too — distributions differ per dataset
+        if hasattr(self, '_charge_lo_slider'):
+            self._charge_abs_checkbox.blockSignals(True)
+            self._charge_abs_checkbox.setChecked(False)
+            self._charge_abs_checkbox.blockSignals(False)
+            self._charge_use_abs = False
+            self._reset_charge_percentile()
+        else:
+            self._send_point_mask()  # Send null mask to clear any previous mask on clients
 
         # Load frames_info and show selection dialog (even if no frames yet)
         dialog = DatasetDialog(ds_dir, self.frames_info, self)

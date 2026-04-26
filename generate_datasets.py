@@ -414,7 +414,7 @@ def generate_test_vectors_dataset(n_points=4, n_layers=3, n_dims=3, seed=42,
 
     Expected results with field_scale=1.0:
       Arrow tips land exactly on the next sequential point in the same layer.
-    Expected results with Offset=sub_layer0:
+    Expected results with Modifier=sub_layer0:
       Layer-0 points collapse to origin; layer l shifts by l*0.5 along dim 0.
 
     Labels follow MuRS convention (flatten order l, n, t):
@@ -485,7 +485,7 @@ def generate_test_vectors_dataset(n_points=4, n_layers=3, n_dims=3, seed=42,
     log(f"  {L} layers, {T} points, {D} dims")
     log(f"  Field lengths: min={field_lengths.min():.4f}  max={field_lengths.max():.4f}  mean={field_lengths.mean():.4f}")
     log(f"  field_scale=1.0 → arrow tips land on next sequential point")
-    log(f"  Offset=sub_layer0 → layer-0 collapses to origin; layer l offset by l*{shift[0]:.1f} along dim 0")
+    log(f"  Modifier=sub_layer0 → layer-0 collapses to origin; layer l offset by l*{shift[0]:.1f} along dim 0")
 
     generate_dataset_frames(tgt_dir, n_rot, n_steps, force=force)
     return tgt_dir

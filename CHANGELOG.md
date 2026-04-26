@@ -6,6 +6,7 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.6  | 2026-04-26 | Charge percentile range filter (per head, log-tail, signed q or \|q\|) |
 | v3.7.5  | 2026-04-26 | Field selector with link-layers / link-sequence modifiers; client field-dict groundwork |
 | v3.7.4  | 2026-04-09 | Point offset mode (`sub_layer0`), synthetic test dataset |
 | v3.7.3  | 2026-02-23 | ZMQ thread-safety, client ID fix, first-render fix |
@@ -14,6 +15,39 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 | v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
 | v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
 | v3.6.0  | 2026-01-20 | ZMQ client-server architecture |
+
+---
+
+## [v3.7.6] - 2026-04-26
+
+### Added
+- **Charge percentile range filter** — new "Charge percentile (per head)" group at the
+  top of the Filter tab. Two sliders (`From`/`To`) select a quantile range over each
+  head's charge distribution; points outside the range are masked out. Composes (AND)
+  with the existing label filter.
+  - **Per-head independence** — quantile bounds are computed from each head's own
+    distribution, so the cut is invariant to absolute charge magnitudes.
+  - **Log-tail axis** — slider position `s ∈ [-80, +80]` maps to quantile `q` on a
+    smooth log-tail axis: at `s = -80` → `10⁻⁸`, at `s = 0` → `0.5`, at `s = +80`
+    → `1 − 10⁻⁸`. `log10(q)` interpolates linearly from `log10(0.5)` to `-8` on the
+    low half and `log10(1−q)` does the same on the high half — so resolution is
+    fine in the tails and smooth through the median (no seam jump at `s = 0`).
+  - **`|q|` toggle** — "Range over |q|" checkbox switches the percentile reference
+    from signed `q` to magnitude `|q|`, so the range selects on absolute value tails
+    (useful when sign is symmetric and the interesting cut is on magnitude).
+  - **Handle swap** — dragging the lower handle past the upper one (or vice versa)
+    swaps their values: the dragged value becomes the new opposite bound. No clamping,
+    no dead zones.
+  - **Per-head SET_POINT_MASK** — mask pipeline refactored from broadcast to per-head
+    `send_command(head_idx, …)`; `_compute_point_mask(head_idx)` ANDs the global label
+    mask with the per-head charge mask. `_sync_all_settings_to_client` now sends the
+    per-head mask so late joiners get the right cut.
+  - **Reset wiring** — group-local "Reset" button restores `[0, 100]%`; `Show All` and
+    dataset load both reset percentile (and `|q|` mode) along with label filters.
+
+### Changed
+- Refactored `_compute_point_mask` into `_compute_label_visible_mask` (global) and
+  `_compute_charge_visible_mask(head_idx)` (per head) for separation of concerns.
 
 ---
 

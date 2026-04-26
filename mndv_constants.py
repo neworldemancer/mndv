@@ -222,6 +222,24 @@ DEFAULT_N_HEADS = 4
 
 
 # =============================================================================
+# CHARGE PERCENTILE FILTER
+# =============================================================================
+
+# Slider position s (integer) maps to a quantile q on a smooth log-tail axis:
+#   At s = -80 → q = 10**-8        (extreme low tail)
+#   At s =   0 → q = 0.5           (median)
+#   At s = +80 → q = 1 - 10**-8    (extreme high tail)
+# Implementation: log10(q) interpolates linearly from log10(0.5) at s=0 to -8 at
+# s=-80; log10(1-q) interpolates the same way from s=0 to s=+80. This avoids the
+# discontinuity at the seam that a piecewise q = 10**(s/10) / q = 1 - 10**(-s/10)
+# split produces, where q would jump 1.0 → 0.206 between s=0 and s=1.
+# Implemented in mndv.py: NDVDisplay._charge_slider_to_quantile.
+CHARGE_SLIDER_MIN = -80
+CHARGE_SLIDER_MAX = 80
+CHARGE_SLIDER_DIVISOR = 10.0
+
+
+# =============================================================================
 # MSAA OPTIONS
 # =============================================================================
 
