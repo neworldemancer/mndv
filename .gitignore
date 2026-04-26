@@ -18,4 +18,4 @@ tmpclaude-*
 user_conda_path.bat
 user_conda_path.sh
 
-/external
+/external/*
