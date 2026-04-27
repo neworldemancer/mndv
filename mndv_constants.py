@@ -244,6 +244,28 @@ CHARGE_SLIDER_DIVISOR = 10.0
 
 
 # =============================================================================
+# DISPLAY KIND ROUTING
+# =============================================================================
+
+# Authoritative dispatch from `samples.npz :: sample_display_kind` (string)
+# to the renderer class name inside the unified `display_client.py`. Adding a
+# new sample kind = add an entry here + implement the renderer class. The
+# schema spec lives in `external/sample_display.py` (read-only reference).
+KIND_RENDERERS = {
+    'text_classification':    'TextClassificationRenderer',
+    'tabular_classification': 'TabularClassificationRenderer',
+    'time_series_regression': 'TimeSeriesRegressionRenderer',
+    # `sequence_prediction` (peaks) is structurally identical to the climate
+    # time-series schema (input_series / target_true / target_pred), so it
+    # reuses the same renderer rather than duplicating the panel.
+    'sequence_prediction':    'TimeSeriesRegressionRenderer',
+    'generic':                'GenericRenderer',
+}
+
+SAMPLE_DISPLAY_SCHEMA_VERSION = 1
+
+
+# =============================================================================
 # MSAA OPTIONS
 # =============================================================================
 

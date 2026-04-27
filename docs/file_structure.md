@@ -12,8 +12,10 @@ mndv_widgets.py             # Reusable UI: SliderWidget, GenericSliderHandler, c
 mndv_cli.py                 # WSL render client (head_renderer) — Open3D offscreen rendering
 mndv_cli_utils.py           # Client utilities: Frame, FrameManager, DirtyFlagsManager, CommandDispatcher
 mndv_cli_starter.sh         # Helper script to launch WSL clients
-image_display_client.py     # Display client for sample inspection (Windows, PyQt6)
+display_client.py           # Unified sample display client (Windows, PyQt6) — kind-dispatched renderers
+image_display_client.py     # Deprecated single-purpose display (kept as legacy template)
 mndv_config.yml             # Host configuration (timing, defaults)
+external/sample_display.py  # MuRS-side sample_display schema (read-only reference; MNDV does not import)
 ```
 
 ## Launch Scripts
@@ -38,13 +40,20 @@ run_torch.bat               # Activates mursvis_3.14 and runs generate_datasets_
 
 ```
 datasets/
-  {dsname}/                 # e.g., mnistz_pca10/
+  {dsname}/                 # Flat dataset (e.g., mnistz_pca10/)
     ├── nd.pkl              # Nd data (points, fields, colors, labels)
-    ├── samples.pkl         # Sample images for display client
+    ├── samples.npz         # Namespaced sample_display_* schema (preferred)
+    ├── samples.pkl         # Legacy sample images (still accepted by host)
     ├── frames_info.pkl     # Index: frames_id -> {n_rot, n_steps, n_heads}
     └── frames_00001/       # Pre-generated projection frames
         ├── h000_center.pkl # Head 0, center normalization
         └── h000_cube.pkl   # Head 0, cube normalization
+
+  {dsname}/                 # Batch container (no top-level nd.pkl)
+    ├── b000/               # First batch sub-dataset (full flat layout)
+    │   ├── nd.pkl
+    │   └── samples.npz     # Sliced from source samples.npz
+    └── b001/ ...
 
 models/                     # Neural network weights (FCN/CNN)
   fcn_{name}_{dataset}.pt
@@ -80,7 +89,6 @@ docs/
 ```
 tasks/
   lessons.md                            # Accumulated lessons from corrections (AI self-improvement)
-  todo_batch_splitting.md               # Slice MuRS imports into per-batch dataset folders (b000/, b001/, ...)
   todo_display_types_spec.md            # Per-display-client role + load contract (head_renderer, image_display)
   todo_dataset_generation_run.md        # Run ds generation for all trained models
   todo_field_modifiers.md               # Field offset modifiers (sub_layer0 done; verify pending)

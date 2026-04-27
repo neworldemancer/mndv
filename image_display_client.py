@@ -49,6 +49,12 @@ def setup_logger(name="image_display"):
 
 
 log = None  # Global logger, initialized in main()
+
+# Top-level keys in samples.pkl this client can render. Host stamps each
+# LOAD_SAMPLES with `available_keys`; we no-op if there's no intersection.
+# See tasks/todo_display_types_spec.md §6.
+TRIGGER_KEYS = {'images'}
+
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGroupBox, QSizePolicy
 )
@@ -257,6 +263,15 @@ class ImageDisplayClient(QWidget):
             QTimer.singleShot(300, self.close)  # Delay close to allow response to be sent
 
         elif msg_type == 'LOAD_SAMPLES':
+            # Skip if this dataset has no key our display knows how to render
+            # (see tasks/todo_display_types_spec.md §6). When `available_keys`
+            # is absent (legacy host) we accept — backwards-compat.
+            available_keys = msg.get('available_keys')
+            if available_keys is not None:
+                if not (TRIGGER_KEYS & set(available_keys)):
+                    log.info(f"Skip LOAD_SAMPLES: available_keys={available_keys} no overlap with {TRIGGER_KEYS}")
+                    self.clear_samples()
+                    return
             samples_file = msg.get('samples_file')
             data_dir = msg.get('data_dir')
             labels = msg.get('labels')

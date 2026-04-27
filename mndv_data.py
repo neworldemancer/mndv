@@ -9,6 +9,7 @@ This module handles:
 """
 
 import pickle
+import re
 from math import ceil, log
 
 import numpy as np
@@ -836,6 +837,89 @@ def list_datasets(datasets_root):
             datasets.append(d.name)
 
     return sorted(datasets)
+
+
+_BATCH_DIR_RE = re.compile(r'^b\d{3,}$')
+
+
+def list_batches(ds_dir):
+    """Return sorted list of batch sub-dataset paths under a batch container.
+
+    A batch is a child directory matching `b\\d{3,}/` that itself contains
+    `nd.pkl`. Returns empty list if none qualify.
+    """
+    root = Path(ds_dir)
+    if not root.exists() or not root.is_dir():
+        return []
+    return sorted(
+        d for d in root.iterdir()
+        if d.is_dir() and _BATCH_DIR_RE.match(d.name) and (d / 'nd.pkl').exists()
+    )
+
+
+def peek_samples_kind(ds_dir):
+    """Return `sample_display_kind` from `<ds_dir>/samples.npz`, or None.
+
+    The unified display client routes by this string (see
+    `tasks/todo_display_types_spec.md` §6 and `external/sample_display.py` for
+    the canonical schema). Returns None when the file is missing, malformed,
+    or lacks the kind field — caller treats that as "no sample display".
+    """
+    npz_path = Path(ds_dir) / 'samples.npz'
+    if not npz_path.exists():
+        return None
+    try:
+        with np.load(npz_path, allow_pickle=False) as z:
+            if 'sample_display_kind' not in z.files:
+                return None
+            return str(z['sample_display_kind'])
+    except Exception:
+        return None
+
+
+def write_samples_chunk(src_npz_path, dst_npz_path, start=None, end=None):
+    """Copy (start=end=None) or slice a `sample_display_*` schema NPZ.
+
+    The B (per-sample) dimension is taken from `sample_display_sample_idx`.
+    Arrays whose leading dim equals B are sliced `[start:end]`; everything
+    else (shared / metadata arrays) is copied as-is. See
+    `external/sample_display.py` for the schema authority.
+    """
+    import shutil
+    src_npz_path = Path(src_npz_path)
+    dst_npz_path = Path(dst_npz_path)
+
+    if start is None and end is None:
+        shutil.copy2(src_npz_path, dst_npz_path)
+        return
+
+    with np.load(src_npz_path, allow_pickle=False) as src:
+        if 'sample_display_sample_idx' not in src.files:
+            raise ValueError(
+                f"{src_npz_path} missing 'sample_display_sample_idx' — "
+                f"cannot determine B for slicing"
+            )
+        B = int(src['sample_display_sample_idx'].shape[0])
+        out = {}
+        for key in src.files:
+            arr = src[key]
+            if arr.ndim >= 1 and arr.shape[0] == B:
+                out[key] = arr[start:end]
+            else:
+                out[key] = arr
+    np.savez(dst_npz_path, **out)
+
+
+def is_batch_container(ds_dir):
+    """True if ds_dir is a batch container (no nd.pkl, has bNNN/ children with nd.pkl).
+
+    Produced by `generate_datasets.py --import-murs --batch-size N`;
+    layout documented in `docs/data_format.md` § Batch container.
+    """
+    root = Path(ds_dir)
+    if (root / 'nd.pkl').exists():
+        return False
+    return bool(list_batches(root))
 
 
 

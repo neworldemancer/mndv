@@ -22,6 +22,34 @@ C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe generate_datasets.py
   python generate_datasets.py --import-murs path/to/state.npz  --generate-frames --n-rot 5 --n-steps 90 --batch-start 0 --n-batch-samples 32 [--force]
 ```
 
+#### Per-batch sub-datasets (`--batch-size`)
+
+Slice the source NPZ along its `B` dimension into independent MNDV
+sub-datasets — one per chunk — written into a **batch container**:
+
+```bash
+  python generate_datasets.py --import-murs path/to/state.npz --batch-size 8 [--generate-frames] [--force]
+```
+
+Output layout (one MNDV dataset per `bNNN/`):
+
+```
+datasets/<source_name>/        # batch container — NO nd.pkl at this level
+  b000/                        # complete MNDV dataset (samples 0..7)
+    nd.pkl
+    frames_info.pkl
+    frames_00001/...
+  b001/                        # samples 8..15
+    ...
+```
+
+When loading from the **Load** dialog, picking the container opens a small
+chooser for which `bNNN` to open. Flat datasets (with `nd.pkl` at the top
+level) keep working unchanged.
+
+`--batch-size` is mutually exclusive with `--batch-start` / `--n-batch-samples`.
+`--force` wipes the entire container before re-importing.
+
 
 ## Two-Environment Architecture
 

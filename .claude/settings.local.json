@@ -49,7 +49,9 @@
       "Read(//mnt/d/development/**)",
       "Bash(\"C:/Users/newor/miniforge3/envs/mursvis_3.12/python.exe\" -m py_compile mndv_cli.py)",
       "Bash(\"C:/Users/newor/miniforge3/envs/mursvis_3.12/python.exe\" -m py_compile mndv.py)",
-      "Bash(\"C:/Users/newor/miniforge3/envs/mursvis_3.12/python.exe\":*)"
+      "Bash(\"C:/Users/newor/miniforge3/envs/mursvis_3.12/python.exe\":*)",
+      "Bash(C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe generate_datasets.py --help)",
+      "Bash(C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe *)"
     ]
   },
   "outputStyle": "default"

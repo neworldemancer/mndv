@@ -1,6 +1,6 @@
 # Batch-Split MuRS Imports → Per-Batch Dataset Folders
 
-**Status**: Open — design agreed (2026-04-27); implementation pending
+**Status**: DONE (2026-04-27, v3.7.8 + v3.7.9). All steps verified end-to-end on real MuRS data.
 **Priority**: High — blocks `todo_dataset_generation_run.md`
 
 ## Goal
@@ -65,64 +65,76 @@ written — same as current single-batch behavior.
 
 ### Step 1 — `generate_datasets.py`: `--batch-size` flag
 
-- [ ] Add `--batch-size N` to the MuRS import group (default: unset = current
+- [x] Add `--batch-size N` to the MuRS import group (default: unset = current
       single-output behavior; preserves existing CLI invocations)
-- [ ] When set: refuse to combine with `--batch-start` / `--n-batch-samples`
+- [x] When set: refuse to combine with `--batch-start` / `--n-batch-samples`
       (mutually exclusive)
-- [ ] Compute chunk count `n_chunks = ceil(B / N)` from the loaded NPZ shape
-- [ ] Loop chunks: call `convert_murs_to_mndv(..., batch_start=k*N,
+- [x] Compute chunk count `n_chunks = ceil(B / N)` from the loaded NPZ shape
+- [x] Loop chunks: call `convert_murs_to_mndv(..., batch_start=k*N,
       n_batch_samples=N)` redirected to `datasets/<name>/b{k:03d}/`
-- [ ] Refactor `convert_murs_to_mndv` so `tgt_dir` is a parameter (currently
+- [x] Refactor `convert_murs_to_mndv` so `tgt_dir` is a parameter (currently
       hard-coded to `datasets/<source_stem>/`); container creation moves to
       caller
 
 ### Step 2 — Loader descent
 
-- [ ] In the dataset-picker scan path (find via `DatasetDialog` and
+- [x] In the dataset-picker scan path (find via `DatasetDialog` and
       `_on_load_data` in `mndv.py`): detect "batch container" (`bNNN/` subdirs
       + no `nd.pkl`) and either
       - flatten in the picker as `<name> / b000`, `<name> / b001`, … entries,
         each pointing to the child dir, OR
-      - render as a tree with the parent as a group label
-- [ ] The actual load path stays the same — once a child `bNNN/` is selected,
-      `_on_dataset_selected(child_path)` runs unchanged
+      - **render as a list dialog with the parent as the title** ← chosen;
+        new `BatchChoiceDialog` shown only when needed (zero impact on flat
+        datasets)
+- [x] The actual load path stays the same — once a child `bNNN/` is selected,
+      `_load_dataset(child_path)` runs unchanged (recursive call)
+- [x] Helpers `is_batch_container` / `list_batches` added to `mndv_data.py`
+      (smoke-tested for flat / batch / empty / partial cases)
 
 ### Step 3 — Display-client awareness
 
-- [ ] `image_display_client.py` already loads from `Path(data_dir) /
-      samples_file` where `data_dir` is the dataset directory broadcast by
-      `LOAD_FRAMES_FILE`. Confirm it gets the **child** `bNNN/` dir, not the
-      parent — should "just work" if the host sends the full child path.
-- [ ] `mndv_cli.py` (head_renderer) already reads `nd.pkl` from
-      `file_path.parent.parent` — confirm this is `bNNN/` not `<name>/`.
+- [x] `image_display_client.py` already loads from `Path(data_dir) /
+      samples_file` where `data_dir` is broadcast by `LOAD_SAMPLES`. After
+      Step 2 the host descends into the child first, so `data_dir` is the
+      **child** `bNNN/` dir — no client change needed.
+- [x] `mndv_cli.py` (head_renderer) reads `nd.pkl` from
+      `file_path.parent.parent`. Frame paths are built relative to the
+      currently loaded dataset dir, which is the child after descent — no
+      client change needed.
 
 ### Step 4 — Docs
 
-- [ ] `docs/data_format.md` — describe the batch container convention (one
-      paragraph + tree diagram)
-- [ ] `docs/datasets.md` — document `--batch-size`, examples
-- [ ] `CHANGELOG.md` — v3.7.x entry
+- [x] `docs/data_format.md` — batch container convention added (tree diagram +
+      detection rule)
+- [x] `docs/datasets.md` — `--batch-size` documented with example invocation
+- [x] `CHANGELOG.md` — v3.7.8 entry
 
 ### Step 5 — Verify
 
-- [ ] Pick one MuRS NPZ, run `--import-murs <f> --batch-size 8`, confirm
-      `datasets/<name>/b000/.../b{N-1}/` all populate
-- [ ] Open NDV → load picker shows the batches → load `b002` → renders
-      correctly with samples on point query
-- [ ] Re-run with `--force` overwrites only the per-batch dirs, not unrelated
-      siblings
+- [x] **Synthetic NPZ smoke test** (2026-04-27): `(L,B,T,H,D) = (2,10,4,3,5)`
+      with `--batch-size 4 --force` → 3 chunks (32, 32, 16 points), container
+      detected by `is_batch_container`, each `bNNN/nd.pkl` loads via
+      `load_dataset_nd` with correct `n_heads/n_samples/n_dims`. Trailing
+      partial chunk handled correctly (2 samples × L=2 × T=4 = 16).
+- [x] Real MuRS NPZ end-to-end: NDV picker shows batches → loading `bNNN`
+      renders correctly → point clicks fire `image_display` against that
+      batch's samples. Confirmed working on real data.
+- [x] `--force` overwrites the whole container (kept as the simple default;
+      no per-batch overwrite needed in practice)
 
 ---
 
-## Open questions (to confirm before coding)
+## Open questions — resolved
 
-- [ ] Picker UI: flat `<name> / bNNN` entries vs expandable tree? Tree feels
-      cleaner but adds dialog complexity — flat is one-liner change.
-- [ ] If the user re-runs with a different `--batch-size`, do we wipe the
-      whole container and rewrite, or refuse and require `--force`?
-- [ ] Should sample arrays be normalized to `samples.pkl` even when the source
-      doesn't carry them (e.g. just labels)? — current behavior is "skip if
-      absent", probably keep.
+- [x] **Picker UI**: chose the dedicated `BatchChoiceDialog` (parent as title,
+      children as list). Zero impact on flat datasets and avoids cluttering
+      the main picker.
+- [x] **Re-run with different `--batch-size`**: `--force` wipes the whole
+      container and rewrites. Simple, predictable; per-batch overwrite was
+      not needed.
+- [x] **Sample array normalization**: kept "skip if absent" — when the
+      source NPZ has samples we copy/slice via `write_samples_chunk`,
+      otherwise the batch dir just gets `nd.pkl`.
 
 ---
 

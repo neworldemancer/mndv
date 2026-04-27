@@ -31,7 +31,8 @@ from sklearn.decomposition import PCA
 
 from mndv_data import (create_nd_data, save_dataset_nd, save_dataset_samples,
                        ensure_dataset_dir, load_frames_info, get_next_frames_id,
-                       find_matching_frames_id, load_dataset_nd, build_frames)
+                       find_matching_frames_id, load_dataset_nd, build_frames,
+                       write_samples_chunk)
 
 # =============================================================================
 # Logging Setup
@@ -610,9 +611,9 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
 
 
 def convert_murs_to_mndv(interm_state_fn: str | Path,
+                         tgt_dir: str | Path,
                          n_batch_samples: int | None = None,
                          batch_start: int = 0,
-
 ):
     """
     Convert MuRS representation_proj to MNDV v3.7 dict.
@@ -623,6 +624,10 @@ def convert_murs_to_mndv(interm_state_fn: str | Path,
 
     Parameters
     ----------
+    tgt_dir : str | Path
+        Destination directory for nd.pkl. Created if missing. Caller is
+        responsible for any parent-container management (existence checks,
+        --force semantics).
     n_batch_samples : int | None
         Number of batch samples to take from B dimension (first N from batch_start).
         If None, take all remaining samples from batch_start.
@@ -636,6 +641,7 @@ def convert_murs_to_mndv(interm_state_fn: str | Path,
     """
 
     interm_state_fn = Path(interm_state_fn)
+    tgt_dir = Path(tgt_dir)
     Z = np.load(str(interm_state_fn), allow_pickle=True)
 
     R = np.asarray(Z['representation_proj'])
@@ -697,14 +703,18 @@ def convert_murs_to_mndv(interm_state_fn: str | Path,
 
     nd_data = create_nd_data(points_hsc=points_hsc, fields_hsc=fields_hsc, labels=labels, charges_hs=charges_hs)
 
-    tgt_dir = Path(__file__).parent/'datasets'/(interm_state_fn.parent.stem)
-
-    if tgt_dir.exists():
-        raise FileExistsError(tgt_dir)
-    else:
-        tgt_dir.mkdir(exist_ok=True, parents=True)
-
+    tgt_dir.mkdir(exist_ok=True, parents=True)
     save_dataset_nd(tgt_dir, nd_data)
+
+    # Co-locate per-sample inspection data: copy samples.npz verbatim for full
+    # imports, slice [batch_start:b_end] when the parent batch was sliced.
+    src_samples = interm_state_fn.parent / 'samples.npz'
+    if src_samples.exists():
+        dst_samples = tgt_dir / 'samples.npz'
+        if n_batch_samples is None and batch_start == 0:
+            write_samples_chunk(src_samples, dst_samples)
+        else:
+            write_samples_chunk(src_samples, dst_samples, start=batch_start, end=b_end)
 
     return nd_data
 
@@ -729,6 +739,14 @@ def main():
                             help='Start index in B (batch) dimension (default: 0)')
     murs_group.add_argument('--n-batch-samples', type=int, default=None,
                             help='Number of batch samples to take from B dimension (default: all)')
+    murs_group.add_argument('--batch-size', type=int, default=None,
+                            help='Slice the import into per-batch sub-datasets of this size, '
+                                 'written to datasets/<name>/b{NNN}/. '
+                                 'Mutually exclusive with --batch-start/--n-batch-samples.')
+    murs_group.add_argument('--max-batches', type=int, default=None,
+                            help='In batch-split mode, cap the total number of bNNN chunks '
+                                 'generated (skips later chunks). Useful when conversion is '
+                                 'slow or storage is limited. Requires --batch-size.')
     murs_group.add_argument('--generate-frames', action='store_true',
                             help='Generate projection frames after import')
     murs_group.add_argument('--n-rot', type=int, default=10,
@@ -761,37 +779,93 @@ def main():
             log(f"ERROR: NPZ file not found: {npz_path}")
             return
 
+        if args.batch_size is not None and (args.batch_start != 0 or args.n_batch_samples is not None):
+            log("ERROR: --batch-size cannot be combined with --batch-start / --n-batch-samples")
+            return
+
+        if args.max_batches is not None:
+            if args.batch_size is None:
+                log("ERROR: --max-batches requires --batch-size")
+                return
+            if args.max_batches <= 0:
+                log("ERROR: --max-batches must be > 0")
+                return
+
         log("=" * 60)
         log("MuRS -> MNDV Import")
         log("=" * 60)
         log(f"  Source : {npz_path}")
-        log(f"  batch_start     : {args.batch_start}")
-        log(f"  n_batch_samples : {args.n_batch_samples}")
+        if args.batch_size is not None:
+            log(f"  batch_size      : {args.batch_size}  (per-batch sub-datasets)")
+            if args.max_batches is not None:
+                log(f"  max_batches     : {args.max_batches}  (cap on chunk count)")
+        else:
+            log(f"  batch_start     : {args.batch_start}")
+            log(f"  n_batch_samples : {args.n_batch_samples}")
 
-        tgt_dir = Path(__file__).parent / 'datasets' / npz_path.parent.stem
-        if tgt_dir.exists():
+        container = Path(__file__).parent / 'datasets' / npz_path.parent.stem
+        if container.exists():
             if args.force:
                 import shutil
-                log(f"  --force: removing existing {tgt_dir}")
-                shutil.rmtree(tgt_dir)
+                log(f"  --force: removing existing {container}")
+                shutil.rmtree(container)
             else:
-                log(f"ERROR: Target directory already exists: {tgt_dir}")
+                log(f"ERROR: Target directory already exists: {container}")
                 log("  Use --force to overwrite.")
                 return
 
         t0 = time.time()
-        nd_data = convert_murs_to_mndv(
-            interm_state_fn=npz_path,
-            n_batch_samples=args.n_batch_samples,
-            batch_start=args.batch_start,
-        )
-        log(f"Saved nd.pkl -> {tgt_dir}")
-        log(f"  {nd_data['n_heads']} heads, {nd_data['n_samples']} samples, {nd_data['n_dims']} dims")
-        log(f"  Import time: {format_time(time.time() - t0)}")
 
-        if args.generate_frames:
-            log("")
-            generate_dataset_frames(tgt_dir, args.n_rot, args.n_steps, force=args.force)
+        if args.batch_size is None:
+            # Single-output mode (current behavior): nd.pkl directly under <container>/
+            nd_data = convert_murs_to_mndv(
+                interm_state_fn=npz_path,
+                tgt_dir=container,
+                n_batch_samples=args.n_batch_samples,
+                batch_start=args.batch_start,
+            )
+            log(f"Saved nd.pkl -> {container}")
+            log(f"  {nd_data['n_heads']} heads, {nd_data['n_samples']} samples, {nd_data['n_dims']} dims")
+            log(f"  Import time: {format_time(time.time() - t0)}")
+
+            if args.generate_frames:
+                log("")
+                generate_dataset_frames(container, args.n_rot, args.n_steps, force=args.force)
+        else:
+            # Batch-split mode: <container>/b000/, b001/, ... each a full MNDV dataset
+            # Peek B dimension to compute chunk count.
+            Z = np.load(str(npz_path), allow_pickle=True)
+            B = int(np.asarray(Z['representation_proj']).shape[1])
+            del Z
+
+            n_chunks_total = (B + args.batch_size - 1) // args.batch_size
+            n_chunks = n_chunks_total
+            if args.max_batches is not None:
+                n_chunks = min(n_chunks_total, args.max_batches)
+            if n_chunks < n_chunks_total:
+                log(f"  Source B dim: {B}  ->  {n_chunks_total} chunks of <= {args.batch_size}; "
+                    f"capped to {n_chunks} by --max-batches")
+            else:
+                log(f"  Source B dim: {B}  ->  {n_chunks} chunks of <= {args.batch_size}")
+            container.mkdir(parents=True, exist_ok=True)
+
+            for k in range(n_chunks):
+                child = container / f"b{k:03d}"
+                chunk_t0 = time.time()
+                nd_data = convert_murs_to_mndv(
+                    interm_state_fn=npz_path,
+                    tgt_dir=child,
+                    n_batch_samples=args.batch_size,
+                    batch_start=k * args.batch_size,
+                )
+                log(f"  b{k:03d}: {nd_data['n_samples']} samples -> {child.name}/  "
+                    f"({format_time(time.time() - chunk_t0)})")
+
+                if args.generate_frames:
+                    generate_dataset_frames(child, args.n_rot, args.n_steps, force=args.force)
+
+            log(f"Saved batch container -> {container}  ({n_chunks} sub-datasets)")
+            log(f"  Total import time: {format_time(time.time() - t0)}")
 
         log("")
         log("=" * 60)

@@ -34,7 +34,7 @@
 
 | Command | Parameters | Description |
 |---------|------------|-------------|
-| `LOAD_SAMPLES` | `samples_file`, `data_dir`, `labels` | Load samples file for inspection |
+| `LOAD_SAMPLES` | `samples_file`, `data_dir`, `labels` | Point the display(s) at a samples file (`samples.npz` preferred, legacy `samples.pkl` still accepted). The unified `display_client.py` opens the NPZ, reads `sample_display_kind`, and dispatches to the renderer registered in `mndv_constants.KIND_RENDERERS`. The host does not peek the file — kind dispatch lives in the file itself (schema: `external/sample_display.py`). |
 | `CLEAR_SAMPLES` | — | Clear loaded samples |
 | `POINT_QUERY` | `point_id`, `head` | Show sample at given original point index |
 | `QUIT` | — | Shutdown client |

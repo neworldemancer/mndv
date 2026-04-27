@@ -137,6 +137,60 @@ WSL_SCRIPT_PATH = "/mnt/" + SCRIPT_PATH  # "/mnt/d/development/Transformer_MSU_s
 DATASETS_DIR = pl.Path(__file__).parent / 'datasets'
 
 
+class BatchChoiceDialog(QDialog):
+    """Modal dialog to pick one batch sub-dataset from a batch container.
+
+    A "batch container" is `<name>/` with no `nd.pkl` but one or more
+    `bNNN/` children that each contain `nd.pkl` (see
+    `docs/data_format.md` § Batch container).
+    """
+
+    def __init__(self, container_dir, batch_paths, parent=None):
+        super().__init__(parent)
+        self.container_dir = container_dir
+        self.batch_paths = batch_paths
+        self.selected_path = None
+
+        self.setWindowTitle(f"Select Batch — {container_dir.name}")
+        self.setMinimumWidth(420)
+        self._init_ui()
+
+    def _init_ui(self):
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            f"<b>{self.container_dir.name}</b> is a batch container with "
+            f"{len(self.batch_paths)} sub-datasets.\nPick one to load:"
+        ))
+
+        self.batch_list = QListWidget()
+        for p in self.batch_paths:
+            item = QListWidgetItem(p.name)
+            item.setData(Qt.ItemDataRole.UserRole, p)
+            self.batch_list.addItem(item)
+        if self.batch_paths:
+            self.batch_list.setCurrentRow(0)
+        self.batch_list.itemDoubleClicked.connect(lambda _i: self._on_load())
+        layout.addWidget(self.batch_list)
+
+        btn_row = QHBoxLayout()
+        load_btn = QPushButton("Load")
+        load_btn.clicked.connect(self._on_load)
+        btn_row.addWidget(load_btn)
+
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        btn_row.addWidget(cancel_btn)
+
+        layout.addLayout(btn_row)
+
+    def _on_load(self):
+        item = self.batch_list.currentItem()
+        if item is None:
+            return
+        self.selected_path = item.data(Qt.ItemDataRole.UserRole)
+        self.accept()
+
+
 class DatasetDialog(QDialog):
     """Modal dialog for dataset frame selection/generation."""
 
@@ -630,24 +684,34 @@ class MainWindow(QMainWindow):
         log.info(" Ready - click Generate to spawn clients")
 
     def _spawn_display_clients(self):
-        """Spawn display client processes based on config."""
+        """Spawn display client processes based on config.
+
+        Resolution: try `{name}_display_client.py` first (legacy single-purpose
+        clients like `image`), then `{name}.py` (e.g. the unified
+        `display_client`).
+        """
         clients = self.config.get('displays', {}).get('clients', [])
         script_dir = pl.Path(__file__).parent
 
         for client_name in clients:
-            script_path = script_dir / f"{client_name}_display_client.py"
-            if script_path.exists():
-                log.info(f" Spawning display client: {client_name}")
-                try:
-                    proc = subprocess.Popen(
-                        [sys.executable, str(script_path), '--port', str(self.port), '--name', client_name],
-                        cwd=str(script_dir)
-                    )
-                    self.display_processes.append((client_name, proc))
-                except Exception as e:
-                    log.warning(f" Failed to spawn {client_name}: {e}")
-            else:
-                log.warning(f" Display client not found: {script_path}")
+            candidates = [
+                script_dir / f"{client_name}_display_client.py",
+                script_dir / f"{client_name}.py",
+            ]
+            script_path = next((p for p in candidates if p.exists()), None)
+            if script_path is None:
+                log.warning(f" Display client not found for {client_name!r} "
+                            f"(tried: {[p.name for p in candidates]})")
+                continue
+            log.info(f" Spawning display client: {client_name} -> {script_path.name}")
+            try:
+                proc = subprocess.Popen(
+                    [sys.executable, str(script_path), '--port', str(self.port), '--name', client_name],
+                    cwd=str(script_dir)
+                )
+                self.display_processes.append((client_name, proc))
+            except Exception as e:
+                log.warning(f" Failed to spawn {client_name}: {e}")
 
     def _kill_display_clients(self):
         """Terminate all display client processes."""
@@ -1980,9 +2044,21 @@ class MainWindow(QMainWindow):
         """Load dataset from directory.
 
         Args:
-            ds_dir: Path to dataset directory containing nd.pkl
+            ds_dir: Path to dataset directory containing nd.pkl, OR a batch
+                container holding `bNNN/` sub-datasets (a chooser is shown).
         """
         ds_dir = pl.Path(ds_dir)
+
+        # Batch container detection — if no nd.pkl but bNNN/ children exist,
+        # let the user pick which batch to open, then recurse with the child.
+        if nd_data.is_batch_container(ds_dir):
+            batches = nd_data.list_batches(ds_dir)
+            log.info(f" Detected batch container {ds_dir.name} with {len(batches)} sub-datasets")
+            dlg = BatchChoiceDialog(ds_dir, batches, self)
+            if dlg.exec() != QDialog.DialogCode.Accepted or dlg.selected_path is None:
+                return
+            self._load_dataset(dlg.selected_path)
+            return
 
         # Load and validate Nd data
         try:
@@ -2034,23 +2110,28 @@ class MainWindow(QMainWindow):
         self.n_rot_input.setText(str(n_rot))
         self.n_steps_input.setText(str(n_steps))
 
-        # Broadcast samples file info to display clients
-        samples_path = ds_dir / 'samples.pkl'
-        if samples_path.exists():
-            # Convert numpy arrays in labels to lists for JSON serialization
+        # Broadcast samples info to display clients. Display owns the kind
+        # decision: it loads the file and reads `sample_display_kind` from
+        # the namespaced schema itself. Host just points at the file. We
+        # prefer samples.npz when present and fall back to legacy samples.pkl.
+        samples_npz = ds_dir / 'samples.npz'
+        samples_pkl = ds_dir / 'samples.pkl'
+        if samples_npz.exists() or samples_pkl.exists():
             labels = {}
             for k, v in data.get('labels', {}).items():
                 if hasattr(v, 'tolist'):
                     labels[k] = v.tolist()
                 else:
                     labels[k] = v
+
+            samples_file = 'samples.npz' if samples_npz.exists() else 'samples.pkl'
             self._broadcast_to_displays({
                 'type': 'LOAD_SAMPLES',
-                'samples_file': 'samples.pkl',
+                'samples_file': samples_file,
                 'data_dir': str(ds_dir),
-                'labels': labels
+                'labels': labels,
             })
-            log.info(f" Broadcast samples file to displays: samples.pkl")
+            log.info(f" Broadcast samples file to displays (file={samples_file})")
 
         # Update UI inputs
         self.heads_input.setText(str(num_heads))

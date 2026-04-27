@@ -6,6 +6,8 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.9  | 2026-04-27 | `samples.npz` schema co-located with `nd.pkl` (copied/sliced on import); unified `display_client.py` with kind-based renderer dispatch; concrete time-series-regression renderer for climate |
+| v3.7.8  | 2026-04-27 | MuRS import `--batch-size N` slices into per-batch container `<name>/bNNN/`; loader auto-descends with batch chooser; display clients route by `samples.pkl` trigger keys |
 | v3.7.7  | 2026-04-26 | UX polish: slider double-click reset, log-mapped Field Scale, status bar with head hover, viewport maximize/restore on dbl-click |
 | v3.7.6  | 2026-04-26 | Charge percentile range filter (per head, log-tail, signed q or \|q\|); `swap` point modifier |
 | v3.7.5  | 2026-04-26 | Field selector with link-layers / link-sequence modifiers; client field-dict groundwork |
@@ -16,6 +18,109 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 | v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
 | v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
 | v3.6.0  | 2026-01-20 | ZMQ client-server architecture |
+
+---
+
+## [v3.7.9] - 2026-04-27
+
+### Added
+- **`TextClassificationRenderer`** for IMDB / amazon_polarity. Renders
+  the decoded sentence as token chips with the clicked token outlined.
+  Optional charge heatmap colors each token by the per-head charge of
+  the point at `(sample_idx, layer_idx, seq_pos=t)` for the clicked
+  head — divergent `RdBu_r` on signed `q`, sequential `Reds` on `|q|`
+  (toggle matches the host's percentile filter convention). The display
+  dispatcher now co-loads `nd.pkl` next to `samples.npz` so any
+  renderer can reach per-point charges; `BaseRenderer` exposes
+  `_charges_for_head` and `_label_array` helpers.
+- **`--max-batches N` cap for batch-split imports** — limits the total
+  number of `bNNN` chunks written. Requires `--batch-size`. Useful when
+  conversion is slow or disk is tight; later chunks are simply skipped.
+- **`samples.npz` schema co-located with `nd.pkl`** — `convert_murs_to_mndv`
+  now copies (or slices, in batch-split mode) the source `samples.npz`
+  alongside the generated `nd.pkl`. Slicing rule: any per-sample array
+  (leading dim equal to `sample_display_sample_idx.shape[0]`) is sliced
+  `[start:end]`; shared / metadata arrays are copied as-is. Helper:
+  `mndv_data.write_samples_chunk`. Schema reference (read-only):
+  `external/sample_display.py`.
+- **Unified `display_client.py`** — single PyQt6 process, kind-based
+  dispatch. On `LOAD_SAMPLES` it loads the `.npz`, reads
+  `sample_display_kind`, looks up the renderer in
+  `mndv_constants.KIND_RENDERERS`, and swaps a `QStackedWidget` to the
+  matching panel. Concrete renderers: `text_classification` (token chips
+  + charge heatmap), `tabular_classification` (per-feature histogram
+  grid with the clicked sample's value vlined and the clicked feature's
+  subplot outlined), `time_series_regression` (3-channel plot with vline
+  band on the clicked seq position — climate-style; reused by
+  `sequence_prediction` since the schemas match), `generic` (label dump).
+- **`TabularClassificationRenderer`** for diabetes. Each cloud point
+  maps to a `(sample, feature)` pair via `seq_pos = feature_idx`; the
+  panel pre-bins per-feature histograms once on load, then on click
+  draws a red vline at the sample's value on every subplot and outlines
+  the clicked feature's subplot in yellow. A value table below the grid
+  highlights the clicked feature row.
+- **`display_client.py` spawn** — `mndv.py` spawn resolution now tries
+  `{name}_display_client.py` then `{name}.py`, so the unified client
+  can be listed in `mndv_config.yml` as `display_client`.
+- `mndv_data.peek_samples_kind(ds_dir)` — reads `sample_display_kind`
+  from `samples.npz`; returns `None` for missing/malformed (no crash).
+
+### Changed
+- **`LOAD_SAMPLES` no longer carries a `kind` field** — the file is the
+  single source of truth; the display reads `sample_display_kind` itself.
+  Host stays out of the schema. The `available_keys` field added in
+  v3.7.8 is also gone.
+- `mndv_constants`: replaced `DISPLAY_TRIGGER_KEYS` (key-set routing)
+  with `KIND_RENDERERS` (kind → renderer class name). Added
+  `SAMPLE_DISPLAY_SCHEMA_VERSION = 1`.
+- `mndv_config.yml`: `displays.clients` now defaults to
+  `[display_client]`; legacy `image` left commented as a template.
+- `image_display_client.py` is deprecated (kept as a single-purpose
+  template; no longer spawned by default).
+
+### Migration
+- Re-import datasets from MuRS with `generate_datasets.py --import-murs`
+  to pick up the co-located `samples.npz`.
+- Old datasets that only have `samples.pkl` keep loading; they just
+  don't reach the unified display (the legacy `image_display_client.py`
+  can be re-enabled in config if needed).
+
+---
+
+## [v3.7.8] - 2026-04-27
+
+### Added
+- **MuRS batch-split imports** — `generate_datasets.py --import-murs --batch-size N`
+  slices the source NPZ along its `B` (batch) dimension into independent MNDV
+  sub-datasets:
+  ```
+  datasets/<name>/        # batch container — no nd.pkl at this level
+    b000/                 # complete MNDV dataset (samples 0..N-1)
+      nd.pkl
+      ...
+    b001/                 # samples N..2N-1
+      ...
+  ```
+  Mutually exclusive with `--batch-start` / `--n-batch-samples`. `--force`
+  wipes the entire container before re-importing.
+- **Loader auto-descent** — selecting a batch container in the **Load** dialog
+  opens a small `BatchChoiceDialog` listing the `bNNN` sub-datasets; picking
+  one descends into it. Flat datasets (with top-level `nd.pkl`) keep working
+  unchanged. Detection is structural — no metadata needed.
+- **`mndv_data` helpers** — `is_batch_container(dir)` and
+  `list_batches(dir)` (sorted `b\d{3,}/` children that contain `nd.pkl`).
+
+### Changed
+- `convert_murs_to_mndv` now takes `tgt_dir` as a parameter; container
+  existence / `--force` semantics moved to the caller.
+- **Display routing by `samples.pkl` trigger keys** — host now peeks
+  `samples.pkl` top-level keys at dataset load time and stamps the
+  `LOAD_SAMPLES` broadcast with `available_keys`. Each display client owns a
+  `TRIGGER_KEYS` set (e.g. `image_display_client.py: {'images'}`) and no-ops
+  when there's no overlap. Registry of expected display→keys mappings lives
+  in `mndv_constants.DISPLAY_TRIGGER_KEYS`. Backwards-compat: if the host
+  doesn't send `available_keys`, the client processes (legacy behavior).
+  See `tasks/todo_display_types_spec.md` §6.
 
 ---
 

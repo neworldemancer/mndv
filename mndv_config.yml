@@ -1,11 +1,11 @@
 # MNDV Display Configuration
 
 # Display clients - external processes that receive point info via ZMQ
-# For each name, MNDV looks for {name}_display_client.py and spawns it
+# Resolution per entry: try `{name}_display_client.py` first, then `{name}.py`.
 displays:
   clients:
-    - image       # -> spawns image_display_client.py
-    # - histogram  # -> would spawn histogram_display_client.py (if exists)
+    - display_client  # unified kind-dispatching display (display_client.py)
+    # - image         # legacy single-purpose: image_display_client.py
 
 # ZMQ settings
 zmq:

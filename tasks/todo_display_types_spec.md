@@ -1,7 +1,7 @@
 # Display Types — Role & Load Contract
 
-**Status**: Open — spec only (2026-04-26); informs `todo_batch_splitting.md` and any future display client
-**Priority**: High — clarifies how each client consumes a (per-batch) MNDV dataset
+**Status**: Routing v2 (kind-based) implemented in v3.7.9 (2026-04-27); all kinds have concrete renderers (`sequence_prediction` reuses the time-series panel)
+**Priority**: High — clarifies how each renderer consumes a (per-batch) MNDV dataset
 
 ## Purpose
 
@@ -10,16 +10,20 @@ MNDV spawns **two kinds of children** from the host (`mndv.py`):
 1. **Render clients** — one per "head" (`head_renderer-NNNN`), defined in
    `mndv_cli.py`. Off-screen Open3D 3D viewport. Must run on a system with
    GL support (WSL/Linux).
-2. **Display clients** — **one per data type** (image, text, …). Each is a
-   sibling of `image_display_client.py`, copy-paste skeleton + data-specific
-   rendering. Currently only `image_display_client.py` exists.
-   Listed in `mndv_config.yml :: displays.clients` (the static list is the
-   minimum bar; see "Auto-detection" below for the dynamic rule).
+2. **Display clients** — **one unified `display_client.py`** that owns N
+   kind-specific renderer panels. On `LOAD_SAMPLES` it loads `samples.npz`,
+   reads `sample_display_kind` (the namespaced schema in
+   `external/sample_display.py`), and swaps a `QStackedWidget` to the
+   matching renderer registered in `mndv_constants.KIND_RENDERERS`. Listed
+   in `mndv_config.yml :: displays.clients` as `display_client`. Legacy
+   single-purpose clients (e.g. `image_display_client.py`) remain as
+   templates only.
 
 Both kinds receive their dataset context via ZMQ. Each kind has its **own load
 contract** (which files it reads, when, from which directory). Future displays
 must follow one of the patterns documented here so the batch-container layout
-(see `todo_batch_splitting.md`) keeps "just working".
+(see `tasks/completed/completed_20260427_batch_splitting.md` and
+`docs/data_format.md` § Batch container) keeps "just working".
 
 ---
 
@@ -48,8 +52,8 @@ mode, masks, modifiers).
   `datasets/<name>/b002/frames_00001/h000_center.pkl`)
 - Then `parent.parent` resolves to `datasets/<name>/b002/` — the per-batch
   dataset root — exactly like a flat dataset
-- **No code change needed in `mndv_cli.py`**, contingent on Step 2 of
-  `todo_batch_splitting.md` sending the child path
+- **No code change needed in `mndv_cli.py`** — the host's batch descent
+  always sends the child path
 
 ### Verification step
 - [ ] Load a `bNNN/` dataset; render at least one frame; confirm the layer/seq
@@ -230,54 +234,71 @@ Spawned when `samples.pkl` contains `'features'` (a 2-D array of shape
 
 ---
 
-## 6 — Auto-detection of which displays to spawn
+## 6 — Routing: explicit `sample_display_kind` (v3.7.9)
 
-Two ways the host can decide what to spawn for a given dataset:
+**Decision (2026-04-27, supersedes earlier key-set proposal):** routing is
+explicit and lives **inside the file**. Every `samples.npz` carries
+`sample_display_kind` per the schema in `external/sample_display.py`. The
+unified `display_client.py` reads that field and dispatches to the renderer
+registered in `mndv_constants.KIND_RENDERERS`.
 
-**A. Static config (current)** — `mndv_config.yml :: displays.clients` lists
-the names; every listed client is spawned regardless of whether the dataset has
-anything for it.
+| `sample_display_kind` | Renderer class (in `display_client.py`) |
+|-----------------------|------------------------------------------|
+| `text_classification`    | `TextClassificationRenderer` (concrete) |
+| `tabular_classification` | `TabularClassificationRenderer` (concrete) |
+| `time_series_regression` | `TimeSeriesRegressionRenderer` (concrete) |
+| `sequence_prediction`    | `TimeSeriesRegressionRenderer` (alias — same schema as climate) |
+| `generic`                | `GenericRenderer` (concrete fallback) |
 
-**B. Inspect `samples.pkl` keys (proposed)** — at dataset load time, peek at
-the top-level keys of `samples.pkl` and spawn only the matching clients:
+**Why kind-in-file (not kind-on-the-wire):** the host stays out of the
+schema. The display has to load the file anyway, so it owns the decision.
+Adding a kind costs nothing on the host side — only an entry in
+`KIND_RENDERERS` plus a renderer class.
 
-| samples.pkl key(s) | Display |
-|--------------------|---------|
-| `'images'` (± `'images_zoomed'`) | image_display |
-| `'sentences'` or `'tokens'` | text_display |
-| `'series'` or `'sequences'` | sequence_display |
-| `'features'` (± `'feature_names'`, `'class'`) | tabular_display |
-| (none of the above) | no sample display, just heads |
+### Implementation hooks
 
-Keep the static list as a **whitelist** (don't auto-spawn random clients), but
-filter it down to clients whose trigger key is present.
+1. **Host (`mndv.py :: _load_dataset`)** — broadcast `LOAD_SAMPLES` with
+   `samples_file`, `data_dir`, `labels`. No peeking, no `kind`, no
+   `available_keys`.
+2. **Display (`display_client.py`)** — `_handle_load` opens the NPZ, reads
+   `sample_display_kind`, looks up the class via `KIND_RENDERERS`,
+   activates the matching panel, and hands the renderer the loaded dict.
+3. **Unknown kind** — falls back to `GenericRenderer`. Missing
+   `samples.npz` (or non-`.npz` file) → idle panel; never crashes.
+4. **Legacy `samples.pkl`** — broadcast still happens but the unified
+   client ignores it; re-enable `image_display_client.py` in
+   `mndv_config.yml` if you need to inspect a legacy dataset.
 
-This is forward-compatible: dropping a `histogram_display_client.py` only needs
-its trigger key documented and added to the table above.
+Forward-compatible: a new sample type only requires (a) MuRS writes
+`sample_display_kind = '<new>'` per the schema and (b) MNDV adds a
+`KIND_RENDERERS` entry plus a `BaseRenderer` subclass.
 
 ---
 
-## 7 — Adding a new display type (template / contract)
+## 7 — Adding a new sample kind (template)
 
-To add e.g. `histogram_display_client.py`:
+For a brand-new `sample_display_kind`:
 
-1. Decide what the client needs from the dataset (a file? a label? both?). The
-   answer determines which broadcast it should subscribe to:
-   - **Per-dataset payload** (loaded once on dataset switch) → consume
-     `LOAD_SAMPLES` (or a new `LOAD_*` message added to the host); resolve via
-     `Path(data_dir) / <file>`
-   - **Per-point query** → consume `POINT_QUERY`
-   - **Per-frame** → consume the frame index broadcast (currently render-only,
-     would need a new host broadcast)
-2. Add `<name>` to `mndv_config.yml :: displays.clients`
-3. Implement the same DEALER-client skeleton as `image_display_client.py`
-   (logger, ZMQ thread, message dispatch, Qt UI). Re-use the
-   `SamplesLoadWorker` pattern for any background file load.
-4. **Always resolve files relative to `data_dir`** sent by the host — never
-   compute a hard-coded path. This is what lets the batch-container layout work
-   without further client changes.
-5. Document the new display in this file (a new top-level section) and in
-   `docs/file_structure.md`.
+1. Make sure the producer (e.g. MuRS) writes the new kind into `samples.npz`
+   per the schema in `external/sample_display.py` — the namespaced
+   `sample_display_*` keys, with `sample_display_kind = '<new_kind>'`.
+2. In `mndv_constants.py`, add a row to `KIND_RENDERERS`:
+   `'<new_kind>': '<NewKindRenderer>'`.
+3. In `display_client.py`, implement `class NewKindRenderer(BaseRenderer)`:
+   - `KIND = '<new_kind>'`
+   - build the panel widgets in `__init__`
+   - implement `_on_loaded` (data is already in `self.data`),
+     `_on_cleared`, and `_on_point(point_id, head)`
+   - use `self._label_at(name, point_id)` to read per-point labels
+4. No host change needed. No new ZMQ message. No config change.
+5. Document the new kind in `docs/data_format.md` (Samples NPZ table) and
+   add a section here describing what the renderer shows.
+
+For a brand-new top-level display **process** (rare — you'd only do this
+if a renderer needs to live outside the unified Qt window): follow the
+shape of `image_display_client.py`, then add the entry to
+`mndv_config.yml :: displays.clients`. The spawn resolution tries
+`{name}_display_client.py` then `{name}.py`.
 
 ---
 
@@ -295,22 +316,71 @@ to all current and future clients.
 
 ## Implementation checklist
 
-- [ ] Confirm host code path (`mndv.py :: _on_dataset_selected`) passes the
-      child `bNNN/` directory into both `LOAD_FRAMES_FILE` (via frame paths it
-      hands to render clients) and `LOAD_SAMPLES`
-- [ ] Add a small note in `docs/data_format.md` cross-referencing this spec
-      under "Display clients"
-- [ ] Add this file to `docs/file_structure.md` under Tasks
+### Routing v1 — key-set (v3.7.8, SUPERSEDED)
+
+Replaced by routing v2 (kind-based) in v3.7.9. The `peek_samples_keys`
+helper, `DISPLAY_TRIGGER_KEYS` registry, and `available_keys` field are
+all gone — see §6.
+
+### Routing v2 — kind-based (v3.7.9 — DONE)
+
+- [x] `mndv_data.peek_samples_kind(ds_dir)` → reads `sample_display_kind`
+      from `samples.npz` (None on missing/malformed; never crashes)
+- [x] `mndv_data.write_samples_chunk(src, dst, start, end)` — copies or
+      slices a `sample_display_*` schema NPZ
+- [x] `convert_murs_to_mndv` co-locates `samples.npz` next to `nd.pkl`
+      (full copy in single-output mode; sliced `[start:end]` per chunk
+      in batch-split mode)
+- [x] `mndv_constants.KIND_RENDERERS` (`kind` → renderer class name)
+- [x] `mndv.py` LOAD_SAMPLES broadcast simplified to
+      `samples_file` / `data_dir` / `labels` (no `kind`, no `available_keys`)
+- [x] `mndv.py` spawn resolution tries `{name}_display_client.py` then
+      `{name}.py` so the unified `display_client.py` can be listed as
+      `display_client`
+- [x] Unified `display_client.py` with `BaseRenderer`, `GenericRenderer`,
+      and concrete renderers for every registered kind; loads `.npz`,
+      dispatches via `KIND_RENDERERS`, falls back to `generic` on unknown
+      kind
+- [x] `mndv_config.yml :: displays.clients = [display_client]`
+- [x] `docs/zmq_protocol.md` LOAD_SAMPLES row updated
+- [x] `docs/data_format.md` — Samples NPZ Format section added
+- [x] `docs/file_structure.md` — new file row + dataset tree updated
+- [x] `CHANGELOG.md` — v3.7.9 entry
+
+### Per-kind UIs (concrete vs stub)
+
+- [x] `TimeSeriesRegressionRenderer` — climate-style 3 plots with vline
+      band on clicked seq position; uses `sample_display_input_series`,
+      `sample_display_target_true/pred`, `sample_display_input_names`,
+      `sample_display_target_names`
+- [x] `TextClassificationRenderer` — IMDB-style sentence chips with the
+      clicked token outlined; optional per-token charge heatmap
+      (divergent `RdBu_r` on signed `q`, sequential `Reds` on `|q|`).
+      Charge is taken from `nd.pkl`'s clicked-head + clicked-layer slice
+      (display dispatcher now co-loads `nd.pkl` next to `samples.npz`).
+- [x] `TabularClassificationRenderer` — per-feature histogram grid; on
+      click, red vline at the row's value across every subplot, clicked
+      feature's subplot outlined in yellow, value table below the grid
+      highlights the clicked feature row. Each cloud point maps to a
+      `(sample, feature)` pair via `seq_pos = feature_idx`.
+- [x] `SequencePredictionRenderer` — aliased in `KIND_RENDERERS` to
+      `TimeSeriesRegressionRenderer`; the peaks schema is structurally
+      identical to climate (`input_series` / `target_true` / `target_pred`
+      with auto-generated channel names) so the same panel works.
+- [ ] End-to-end smoke test on the climate / IMDB / diabetes / peaks
+      datasets with the new client
 
 ---
 
-## Files likely touched
+## Files touched (v3.7.9)
 
 | File | Change |
 |------|--------|
-| `mndv.py` | (covered by `todo_batch_splitting.md` Step 2) make `_on_dataset_selected` aware of child dirs |
-| `mndv_cli.py` | none expected — `parent.parent` already resolves correctly |
-| `image_display_client.py` | none expected — relies on host-supplied `data_dir` |
-| `mndv_config.yml` | none for this task; updated only when adding a new display |
-| `docs/data_format.md` | one paragraph linking to this spec |
-| `docs/file_structure.md` | add `tasks/todo_display_types_spec.md` row |
+| `display_client.py` | NEW — unified PyQt6 display, kind dispatch via `QStackedWidget` |
+| `mndv_data.py` | added `peek_samples_kind`, `write_samples_chunk` |
+| `generate_datasets.py` | `convert_murs_to_mndv` co-locates `samples.npz` |
+| `mndv.py` | LOAD_SAMPLES no `kind`/`available_keys`; spawn falls back to `{name}.py` |
+| `mndv_constants.py` | replaced `DISPLAY_TRIGGER_KEYS` with `KIND_RENDERERS` |
+| `mndv_config.yml` | `displays.clients = [display_client]` |
+| `image_display_client.py` | demoted to template (no longer in spawn list) |
+| `docs/zmq_protocol.md`, `docs/data_format.md`, `docs/file_structure.md`, `CHANGELOG.md` | updated |

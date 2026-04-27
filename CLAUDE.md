@@ -50,7 +50,7 @@ Point cloud visualizer for n-dimensional scatter plot / vector field data using 
 with Open3D rendering — without explicit dimensionality reduction. Data is observed in native
 dimension through a set of (2+rest)-D projections via the `datatour` library.
 
-**Current Version:** v3.7.3 (Feb 2026) — see `CHANGELOG.md`
+**Current Version:** v3.7.9 (Apr 2026) — see `CHANGELOG.md`
 
 ---
 
@@ -93,14 +93,14 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 
 | File | Status |
 |------|--------|
-| `tasks/todo_batch_splitting.md` | **Open (priority 1)** — slice MuRS imports into per-batch dataset folders; blocks dataset run |
-| `tasks/todo_display_types_spec.md` | **Open (priority 1)** — spec the role + load contract per display client; informs batch splitting |
+| `tasks/todo_display_types_spec.md` | **Open (priority 1)** — spec the role + load contract per display client; routing v2 (kind-based) shipped in v3.7.9 |
 | `tasks/todo_dataset_generation_run.md` | Open (priority 2) — run ds generation for all trained models |
 | `tasks/todo_field_modifiers.md` | Partially done (priority 3) — `sub_layer0` done; test dataset + visual verify pending |
 | `tasks/todo_platforms_deployment.md` | Open (priority 4) — Mac test + pip packaging |
 | `tasks/todo_synth_dataset_viz.md` | Open — diagnostic plots for MuRS imports (scalar field, labels, sequence) |
 | `tasks/lessons.md` | Accumulated lessons from corrections |
 | `tasks/completed/` | Archived completed todos |
+| `tasks/completed/completed_20260427_batch_splitting.md` | Done — slice MuRS imports into per-batch `bNNN/` dataset folders (v3.7.8) |
 | `tasks/completed/completed_20260426_ux_polish.md` | Done — slider dbl-click reset, log Field Scale, status bar, head hover, viewport maximize (v3.7.7) |
 | `tasks/completed/completed_20260426_charge_percentile_filter.md` | Done — per-head log-tail charge percentile range with `\|q\|` toggle (v3.7.6) |
 | `tasks/completed/completed_20260426_field_links_modifier.md` | Done — `force`/`link_layers`/`link_sequence` field selector (v3.7.5) |

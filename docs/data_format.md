@@ -78,17 +78,84 @@ Applied to Nd data before datatour projection. Points get offset + scale; vector
 
 ## Dataset Directory Structure
 
+### Flat dataset (single MNDV dataset)
+
 ```
 datasets/{dsname}/
   ├── nd.pkl              # Nd data (points, fields, colors, labels)
-  ├── samples.pkl         # Sample images for display client
+  ├── samples.npz         # Namespaced sample_display_* schema (preferred)
+  ├── samples.pkl         # Legacy sample images (still accepted)
   ├── frames_info.pkl     # Index: frames_id -> {n_rot, n_steps, n_heads}
   └── frames_00001/       # Pre-generated projection frames
       ├── h000_center.pkl # Head 0, center normalization
       └── h000_cube.pkl   # Head 0, cube normalization
 ```
 
-## Samples Pickle Format
+### Batch container (`generate_datasets.py --import-murs --batch-size N`)
+
+For large multi-batch sources (e.g. MuRS), a single source is sliced along its
+`B` (batch) dimension into independent MNDV sub-datasets:
+
+```
+datasets/{dsname}/        # container — NO nd.pkl at this level
+  ├── b000/               # complete MNDV dataset for batch chunk 0
+  │   ├── nd.pkl
+  │   ├── frames_info.pkl
+  │   └── frames_00001/...
+  └── b001/               # batch chunk 1, ...
+```
+
+**Detection** (`mndv_data.is_batch_container`):
+- `<dir>/nd.pkl` exists → flat dataset
+- else `<dir>/bNNN/nd.pkl` exists for any `b\d{3,}` child → batch container
+
+Both layouts are loadable from the **Load** dialog: picking a batch container
+opens a chooser for which `bNNN` to open. Display clients receive the **child**
+`bNNN/` directory in `data_dir`, so all path resolution is transparent.
+
+## Samples NPZ Format (`samples.npz`, schema v1)
+
+Flat NPZ keyed with the `sample_display_` namespace. Schema authority:
+`external/sample_display.py` (read-only reference; MNDV does not import it).
+The unified `display_client.py` reads `sample_display_kind` to dispatch to the
+matching renderer registered in `mndv_constants.KIND_RENDERERS`.
+
+**Fields present for every kind:**
+
+| Key | Shape / dtype | Notes |
+|-----|----------------|-------|
+| `sample_display_schema_version` | scalar int | `1` today |
+| `sample_display_dataset` | scalar str | dataset name |
+| `sample_display_kind` | scalar str | dispatch key (see below) |
+| `sample_display_split` | scalar str | `'train'` / `'val'` / `'test'` |
+| `sample_display_sample_idx` | `(B,)` int | global dataset index per row |
+| `sample_display_target_true` | `(B, ...)` | shape varies per kind |
+| `sample_display_target_pred` | `(B, ...)` | shape varies per kind |
+
+**Per-sample vs shared discrimination:** any array whose leading dim equals
+`B = sample_display_sample_idx.shape[0]` is per-sample (sliced when batch-
+splitting via `mndv_data.write_samples_chunk`); everything else is shared
+metadata (copied as-is).
+
+**Kind → extra fields (selected):**
+
+| Kind | Notable per-sample fields | Notable shared fields |
+|------|---------------------------|------------------------|
+| `text_classification` | `sample_display_input_tokens`, `sample_display_input_text` | label vocab |
+| `tabular_classification` | `sample_display_input_features` | feature names, class names |
+| `time_series_regression` | `sample_display_input_series (B,T,C)` | `sample_display_input_names`, `sample_display_target_names` |
+| `sequence_prediction` | tokens / target sequence | vocab |
+| `generic` | — | — |
+
+**Slicing rule** (used by `mndv_data.write_samples_chunk` for batch splitting):
+
+```python
+B = sample_display_sample_idx.shape[0]
+for key, arr in src.items():
+    out[key] = arr[start:end] if (arr.ndim >= 1 and arr.shape[0] == B) else arr
+```
+
+## Samples Pickle Format (legacy)
 
 ```python
 {
@@ -100,6 +167,9 @@ datasets/{dsname}/
     'image_size': int,
 }
 ```
+
+Still loaded by the deprecated `image_display_client.py`. New imports should
+write `samples.npz` instead.
 
 ## Creating Your Own Data
 
