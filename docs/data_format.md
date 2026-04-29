@@ -49,6 +49,20 @@ Frame files are stored as: `datasets/{dsname}/frames_{id}/h{head}_{norm}.pkl`
 **What are "heads"?** Independent data groups displayed in separate viewports.
 Originally for multi-head attention; one head works fine for any Nd dataset.
 
+**Labels — auto-promoted classification targets.** When importing MuRS data
+with `generate_datasets.py --import-murs`, if the co-located `samples.npz`
+has `sample_display_kind ∈ {text_classification, tabular_classification}`,
+three extra label keys are added:
+
+| Label key             | Source | Effect |
+|-----------------------|--------|--------|
+| `y_target`            | `sample_display_target_label` → index over `sample_display_label_names` | unlocks `target_ord`, `target_ovr_<i>` color modes |
+| `y_prediction`        | `sample_display_prediction_label` → same encoding | unlocks `prediction_ord`, `prediction_ovr_<i>` color modes |
+| `y_correct` | `sample_display_prediction_label` → same encoding | unlocks `prediction_ord`, `prediction_ovr_<i>` color modes |
+
+Strings absent from the vocab map to `-1` (just another class for the color
+generator). Helper: `mndv_data.read_classification_targets`.
+
 **Charges.** `heads[i]['charges']` is a `dict[str, ndarray(S)]` of optional per-point
 scalar fields (e.g., norm, energy). The Filter tab's "Charge percentile (per head)"
 range uses the **first** entry per head (`next(iter(charges.values()))`); each head's

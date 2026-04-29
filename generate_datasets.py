@@ -32,7 +32,7 @@ from sklearn.decomposition import PCA
 from mndv_data import (create_nd_data, save_dataset_nd, save_dataset_samples,
                        ensure_dataset_dir, load_frames_info, get_next_frames_id,
                        find_matching_frames_id, load_dataset_nd, build_frames,
-                       write_samples_chunk)
+                       write_samples_chunk, read_classification_targets)
 
 # =============================================================================
 # Logging Setup
@@ -701,6 +701,17 @@ def convert_murs_to_mndv(interm_state_fn: str | Path,
         "sample_idx": sample_global.astype(int).tolist(),
     }
 
+    # Promote classification targets from samples.npz into per-point labels so
+    # the color picker exposes target_ovr_* / prediction_ovr_* modes.
+    src_samples = interm_state_fn.parent / 'samples.npz'
+    cls = read_classification_targets(src_samples, batch_start, b_end)
+    if cls is not None:
+        target_idx, pred_idx, _ = cls
+        # Same flatten order as sample_local (line above): (l, b, t).
+        labels["y_target"] = np.tile(np.repeat(target_idx, T), L).astype(int).tolist()
+        labels["y_prediction"] = np.tile(np.repeat(pred_idx, T), L).astype(int).tolist()
+        labels["y_correct"] = np.tile(np.repeat(pred_idx==target_idx, T), L).astype(int).tolist()
+
     nd_data = create_nd_data(points_hsc=points_hsc, fields_hsc=fields_hsc, labels=labels, charges_hs=charges_hs)
 
     tgt_dir.mkdir(exist_ok=True, parents=True)
@@ -708,7 +719,6 @@ def convert_murs_to_mndv(interm_state_fn: str | Path,
 
     # Co-locate per-sample inspection data: copy samples.npz verbatim for full
     # imports, slice [batch_start:b_end] when the parent batch was sliced.
-    src_samples = interm_state_fn.parent / 'samples.npz'
     if src_samples.exists():
         dst_samples = tgt_dir / 'samples.npz'
         if n_batch_samples is None and batch_start == 0:

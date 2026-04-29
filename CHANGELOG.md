@@ -24,6 +24,18 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 ## [v3.7.9] - 2026-04-27
 
 ### Added
+- **Auto-promote classification targets into `nd.pkl` labels.** When
+  importing MuRS data with `--import-murs`, if the co-located
+  `samples.npz` has `sample_display_kind` in `{text_classification,
+  tabular_classification}`, two extra integer label arrays are added to
+  the `nd.pkl` `labels` dict: `target` (encoded
+  `sample_display_target_label`) and `prediction` (encoded
+  `sample_display_prediction_label`), both indexed over
+  `sample_display_label_names`. The existing color-mode generator turns
+  them into `y_target_ord` / `y_target_ovr_<i>` / `y_prediction_ord` /
+  `y_prediction_ovr_<i>` modes — no UI change needed. Strings absent from
+  the vocab map to `-1`. New helper:
+  `mndv_data.read_classification_targets`.
 - **`TextClassificationRenderer`** for IMDB / amazon_polarity. Renders
   the decoded sentence as token chips with the clicked token outlined.
   Optional charge heatmap colors each token by the per-head charge of

@@ -107,6 +107,27 @@ def gen_color_range_BO(n_classes):
 
     return col_scale.astype(np.float32)
 
+def gen_color_16_colors():
+    colors = np.array([
+        [[68, 178, 156],
+         [216, 77, 58],
+         [143, 183, 0],
+         [230, 82, 208],
+         [0, 183, 65],
+         [178, 142, 55],
+         [1, 167, 128],
+         [217, 0, 105],
+         [2, 134, 223],
+         [244, 144, 8],
+         [219, 142, 231],
+         [108, 101, 0],
+         [255, 93, 119],
+         [155, 81, 111],
+         [202, 106, 62],
+         [75, 146, 66]]
+    ], dtype=np.float32) / 255
+    return colors
+
 def generate_all_colors(n_samples, labels=None):
     """Generate all color modes for storage in data file.
 
@@ -908,6 +929,61 @@ def write_samples_chunk(src_npz_path, dst_npz_path, start=None, end=None):
             else:
                 out[key] = arr
     np.savez(dst_npz_path, **out)
+
+
+CLASSIFICATION_KINDS = {'text_classification', 'tabular_classification'}
+
+
+def read_classification_targets(samples_path, start=None, end=None):
+    """Return `(target_idx, pred_idx, label_names)` from a classification npz.
+
+    For `samples.npz` files whose `sample_display_kind` is in
+    `CLASSIFICATION_KINDS`, decode the per-sample true and predicted class
+    *strings* into integer indices over `sample_display_label_names`. When
+    `start`/`end` are given the per-sample arrays are sliced first (same
+    convention as `write_samples_chunk`).
+
+    Strings absent from the vocab map to `-1` (sentinel — `generate_all_colors`
+    treats it as just another class). Returns `None` for any of: missing file,
+    non-classification kind, missing required fields, or load failure — the
+    caller skips label promotion silently.
+    """
+    samples_path = Path(samples_path)
+    if not samples_path.exists():
+        return None
+    try:
+        with np.load(samples_path, allow_pickle=False) as z:
+            kind = str(z['sample_display_kind']) if 'sample_display_kind' in z.files else None
+            if kind not in CLASSIFICATION_KINDS:
+                return None
+            required = ('sample_display_target_label', 'sample_display_prediction_label')
+            if not all(k in z.files for k in required):
+                return None
+            target_str = z['sample_display_target_label']
+            pred_str = z['sample_display_prediction_label']
+            if 'sample_display_label_names' in z.files:
+                label_names = [str(s) for s in z['sample_display_label_names']]
+            else:
+                # Fall back: derive vocab from the union of true labels so OvR
+                # color modes still get human-readable suffixes.
+                label_names = sorted({str(s) for s in target_str})
+    except Exception:
+        return None
+
+    if start is not None or end is not None:
+        target_str = target_str[start:end]
+        pred_str = pred_str[start:end]
+
+    name_to_idx = {n: i for i, n in enumerate(label_names)}
+    target_idx = np.fromiter(
+        (name_to_idx.get(str(s), -1) for s in target_str),
+        dtype=int, count=len(target_str),
+    )
+    pred_idx = np.fromiter(
+        (name_to_idx.get(str(s), -1) for s in pred_str),
+        dtype=int, count=len(pred_str),
+    )
+    return target_idx, pred_idx, label_names
 
 
 def is_batch_container(ds_dir):
