@@ -94,6 +94,8 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 | File | Status |
 |------|--------|
 | `tasks/todo_display_types_spec.md` | **Open (priority 1)** — spec the role + load contract per display client; routing v2 (kind-based) shipped in v3.7.9 |
+| `tasks/todo_text_h_coloring.md` | **In progress** — Head-coloring modes + layer/head sliders for text renderer |
+| `tasks/todo_timeseries_h_coloring.md` | **In progress** — Charge curve + head-activity strip + nav sliders for time-series renderer |
 | `tasks/todo_dataset_generation_run.md` | Open (priority 2) — run ds generation for all trained models |
 | `tasks/todo_field_modifiers.md` | Partially done (priority 3) — `sub_layer0` done; test dataset + visual verify pending |
 | `tasks/todo_platforms_deployment.md` | Open (priority 4) — Mac test + pip packaging |

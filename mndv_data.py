@@ -97,9 +97,19 @@ def gen_color_range_BO(n_classes):
         [0xFF, 0x5C, 0x00]
     ], dtype=np.float32) / 255.
 
-    idx_c1 = (np.floor(idx / (n_classes - 1) * 4)).astype(int)  # 0 to 4
-    idx_c2 = np.clip(idx_c1 + 1, 0, 4)  # 1 to 5 (clipped to 4)
-    alpha = ((idx / (n_classes - 1) * 4) - idx_c1).astype(float) # 0 to 1 within each segment
+    if n_classes > 1:
+        idx_c1 = (np.floor(idx / (n_classes - 1) * 4)).astype(int)  # 0 to 4
+        idx_c2 = np.clip(idx_c1 + 1, 0, 4)  # 1 to 5 (clipped to 4)
+        alpha = ((idx / (n_classes - 1) * 4) - idx_c1).astype(float)  # 0 to 1 within each segment
+    else:
+        idx_c1 = idx
+        idx_c2 = idx
+        alpha = (idx * 0).astype(float)  # all zeros if only one class
+
+    # print(idx)
+    # print(idx_c1)
+    # print(idx_c2)
+    # print(alpha)
 
     col_scale = np.array([
         interpolate_colors(colors[idx_c1[i]], colors[idx_c2[i]], alpha[i]) for i in idx

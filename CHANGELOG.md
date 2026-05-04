@@ -6,6 +6,8 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.11 | 2026-05-04 | Time-series renderer: charge curve subplot + head-activity strip + layer/head sliders (mirrors text renderer); rank/charge helpers refactored into `BaseRenderer` |
+| v3.7.10 | 2026-05-01 | Text renderer: head-coloring modes (`top +q` / `top -q` / `top |q|`) and layer/head navigation sliders for click-then-scrub inspection |
 | v3.7.9  | 2026-04-27 | `samples.npz` schema co-located with `nd.pkl` (copied/sliced on import); unified `display_client.py` with kind-based renderer dispatch; concrete time-series-regression renderer for climate |
 | v3.7.8  | 2026-04-27 | MuRS import `--batch-size N` slices into per-batch container `<name>/bNNN/`; loader auto-descends with batch chooser; display clients route by `samples.pkl` trigger keys |
 | v3.7.7  | 2026-04-26 | UX polish: slider double-click reset, log-mapped Field Scale, status bar with head hover, viewport maximize/restore on dbl-click |
@@ -18,6 +20,58 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 | v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
 | v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
 | v3.6.0  | 2026-01-20 | ZMQ client-server architecture |
+
+---
+
+## [v3.7.11] - 2026-05-04
+
+### Added
+- **`TimeSeriesRegressionRenderer` charge curve & head strip** (also
+  used by `sequence_prediction` / peaks). The figure now appends two
+  optional subplots below the per-channel series:
+  - **Charge curve** — `q[head_slider, layer_slider, sample, t]` vs
+    `t`, with a vline at the clicked seq_pos. Always shown when
+    `nd.pkl` carries charges; degrades silently if not.
+  - **Head-activity strip** — for each `t`, the head with the most
+    extreme rank at the clicked layer is colored via
+    `gen_color_16_colors`. Mode picker (`Heads: top +q / top -q /
+    top |q|`) chooses the rank criterion; `Heads: none` hides it.
+- **Layer / head sliders** in the time-series panel — same shape as
+  the text renderer. Click → snap to clicked `(layer, head)`; drag to
+  scrub.
+
+### Changed
+- **`BaseRenderer` now owns the rank-cache helpers**:
+  `_ensure_layer_ranks`, `_heads_per_seq_pos`, `_charges_per_seq_pos`,
+  `_configure_slider`, `_set_slider_silent`, plus the per-instance
+  `_L` / `_H` / `_rank_cache` / `_layer_indices_cache` state.
+  `BaseRenderer.attach` discovers `_L` / `_H` and clears caches before
+  calling `_on_loaded`. `TextClassificationRenderer` now consumes
+  these helpers from the base instead of duplicating them.
+
+---
+
+## [v3.7.10] - 2026-05-01
+
+### Added
+- **Head-coloring modes for `TextClassificationRenderer`.** Three new
+  entries in the Color combo color each token by the *head* in which
+  this token's charge has the most extreme rank within the clicked
+  layer:
+  - `Head: top +q` — head where charge is most positive (rank 0 = max)
+  - `Head: top -q` — head where charge is most negative
+  - `Head: top |q|` — head where `|q|` is largest
+
+  Head→color mapping uses `mndv_data.gen_color_16_colors`. Per-token
+  tooltips show `head=<h>  rank=<k>`. Status bar shows the picked-head
+  histogram.
+- **Layer / head navigation sliders** below the color controls. After a
+  click the sliders snap to the clicked `(layer_idx, head)` and let the
+  user scrub through other slices without re-clicking. The layer slider
+  invalidates the rank cache for the new layer; the head slider only
+  affects the Q-heatmap mode (head-coloring picks heads itself).
+- Per-(layer, mode) rank cache so layer scrubbing only recomputes
+  ranks the first time each layer is visited.
 
 ---
 

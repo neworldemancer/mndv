@@ -32,7 +32,7 @@ from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel,
-    QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QSlider, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 import matplotlib
@@ -41,6 +41,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 from mndv_constants import KIND_RENDERERS
+from mndv_data import gen_color_16_colors
 
 
 log = None  # set in main()
@@ -178,6 +179,13 @@ class BaseRenderer(QWidget):
         self.nd_data = None      # dict from nd.pkl (or None)
         self.labels = None       # per-point labels dict
         self.data_dir = None
+        # Layer/head extents and per-(layer, mode) rank cache. Renderers
+        # using `_heads_per_seq_pos` rely on these; benign for ones that
+        # don't.
+        self._L = 0
+        self._H = 0
+        self._rank_cache = {}            # (layer, mode) → (H, M) int ranks
+        self._layer_indices_cache = {}   # layer → (M,) global indices
 
     def attach(self, data: dict, labels: dict, data_dir: Path, nd_data: dict | None = None):
         self.data = data
@@ -191,6 +199,14 @@ class BaseRenderer(QWidget):
             self.labels = nd_data.get('labels') or {}
         else:
             self.labels = {}
+        # Discover layer / head extents up-front so subclasses can size
+        # navigation widgets in `_on_loaded`.
+        layer_arr = self._label_array('layer_idx')
+        self._L = (int(layer_arr.max()) + 1) if layer_arr is not None and layer_arr.size else 0
+        heads = self.nd_data.get('heads') if self.nd_data is not None else None
+        self._H = len(heads) if heads else 0
+        self._rank_cache.clear()
+        self._layer_indices_cache.clear()
         self._on_loaded()
 
     def clear(self):
@@ -198,6 +214,10 @@ class BaseRenderer(QWidget):
         self.nd_data = None
         self.labels = None
         self.data_dir = None
+        self._L = 0
+        self._H = 0
+        self._rank_cache.clear()
+        self._layer_indices_cache.clear()
         self._on_cleared()
 
     def display_point(self, point_id: int, head: int):
@@ -257,6 +277,129 @@ class BaseRenderer(QWidget):
             charge_name = next(iter(charges))
         arr = charges.get(charge_name)
         return np.asarray(arr) if arr is not None else None
+
+    def _ensure_layer_ranks(self, layer_idx, mode):
+        """Return `(ranks (H, M), layer_global (M,))` for `(layer, mode)`.
+
+        `ranks[h, k]` is the descending rank of `charges_h` at layer-slice
+        position `k` (0 = most extreme by `mode ∈ {'top_pos','top_neg','top_abs'}`);
+        `layer_global[k]` is the global point index. Cached per
+        `(layer, mode)` — invalidated on `attach`/`clear`.
+        """
+        if self._H <= 0:
+            return None, None
+        layer_arr = self._label_array('layer_idx')
+        if layer_arr is None:
+            return None, None
+        layer_idx = int(layer_idx)
+        layer_global = self._layer_indices_cache.get(layer_idx)
+        if layer_global is None:
+            layer_global = np.where(layer_arr == layer_idx)[0]
+            self._layer_indices_cache[layer_idx] = layer_global
+        if layer_global.size == 0:
+            return None, None
+        cached = self._rank_cache.get((layer_idx, mode))
+        if cached is not None:
+            return cached, layer_global
+        M = layer_global.size
+        ranks = np.full((self._H, M), -1, dtype=int)
+        for h in range(self._H):
+            q_h = self._charges_for_head(h)
+            if q_h is None:
+                continue
+            q_layer = q_h[layer_global]
+            if mode == 'top_pos':
+                order = np.argsort(-q_layer, kind='stable')
+            elif mode == 'top_neg':
+                order = np.argsort(q_layer, kind='stable')
+            elif mode == 'top_abs':
+                order = np.argsort(-np.abs(q_layer), kind='stable')
+            else:
+                continue
+            ranks[h, order] = np.arange(M)
+        self._rank_cache[(layer_idx, mode)] = ranks
+        return ranks, layer_global
+
+    def _charges_per_seq_pos(self, sample_idx, layer_idx, head, T):
+        """Return `(T,)` per-seq_pos charges for a (sample, layer, head).
+
+        Positions not present in the data are NaN. Used by both heatmaps
+        (text) and charge curves (time-series).
+        """
+        q = self._charges_for_head(int(head))
+        sample_arr = self._label_array('sample_idx')
+        layer_arr = self._label_array('layer_idx')
+        seq_arr = self._label_array('seq_pos')
+        if q is None or sample_arr is None or seq_arr is None:
+            return None
+        mask = (sample_arr == int(sample_idx))
+        if layer_arr is not None:
+            mask &= (layer_arr == int(layer_idx))
+        idx = np.where(mask)[0]
+        if idx.size == 0:
+            return None
+        seqs = seq_arr[idx].astype(int)
+        vals = q[idx]
+        out = np.full(T, np.nan)
+        in_range = (seqs >= 0) & (seqs < T)
+        out[seqs[in_range]] = vals[in_range]
+        return out
+
+    # ----- slider helpers (used by renderers with layer/head sliders) -----
+
+    @staticmethod
+    def _configure_slider(slider, value_label, n):
+        slider.blockSignals(True)
+        if n > 0:
+            slider.setMinimum(0)
+            slider.setMaximum(max(0, n - 1))
+            slider.setValue(0)
+            slider.setEnabled(True)
+            value_label.setText("0")
+        else:
+            slider.setMinimum(0)
+            slider.setMaximum(0)
+            slider.setEnabled(False)
+            value_label.setText("--")
+        slider.blockSignals(False)
+
+    @staticmethod
+    def _set_slider_silent(slider, value_label, value):
+        slider.blockSignals(True)
+        slider.setValue(int(value))
+        value_label.setText(str(int(value)))
+        slider.blockSignals(False)
+
+    def _heads_per_seq_pos(self, sample_idx, layer_idx, T, mode):
+        """Return `(head_pick (T,), head_rank (T,))` int arrays.
+
+        For each `seq_pos t ∈ [0, T)` of `sample_idx` at the clicked layer,
+        pick the head where this point's charge has the most extreme rank
+        under `mode`. `-1` for tokens not present in the data.
+        """
+        ranks, layer_global = self._ensure_layer_ranks(layer_idx, mode)
+        if ranks is None:
+            return None, None
+        sample_arr = self._label_array('sample_idx')
+        seq_arr = self._label_array('seq_pos')
+        if sample_arr is None or seq_arr is None:
+            return None, None
+        sample_in_layer = sample_arr[layer_global] == int(sample_idx)
+        idx_in_layer = np.where(sample_in_layer)[0]
+        seqs = seq_arr[layer_global[idx_in_layer]].astype(int)
+        head_pick = np.full(T, -1, dtype=int)
+        head_rank = np.full(T, -1, dtype=int)
+        for k, t in zip(idx_in_layer, seqs):
+            if 0 <= t < T:
+                col = ranks[:, k]
+                valid = col >= 0
+                if not valid.any():
+                    continue
+                col_masked = np.where(valid, col, np.iinfo(int).max)
+                h_best = int(np.argmin(col_masked))
+                head_pick[t] = h_best
+                head_rank[t] = int(col_masked[h_best])
+        return head_pick, head_rank
 
 
 # =============================================================================
@@ -599,6 +742,16 @@ class TextClassificationRenderer(BaseRenderer):
 
     COLOR_NONE = "None (highlight only)"
     COLOR_HEATMAP = "Charge heatmap"
+    COLOR_HEAD_TOP_POS = "Head: top +q"
+    COLOR_HEAD_TOP_NEG = "Head: top -q"
+    COLOR_HEAD_TOP_ABS = "Head: top |q|"
+
+    # color_combo text → rank-mode key (None = not a head-coloring mode)
+    _HEAD_MODES = {
+        COLOR_HEAD_TOP_POS: 'top_pos',
+        COLOR_HEAD_TOP_NEG: 'top_neg',
+        COLOR_HEAD_TOP_ABS: 'top_abs',
+    }
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -620,14 +773,45 @@ class TextClassificationRenderer(BaseRenderer):
         ctrl = QHBoxLayout()
         ctrl.addWidget(QLabel("Color:"))
         self.color_combo = QComboBox()
-        self.color_combo.addItems([self.COLOR_NONE, self.COLOR_HEATMAP])
-        self.color_combo.currentTextChanged.connect(lambda _: self._repaint())
+        self.color_combo.addItems([
+            self.COLOR_NONE, self.COLOR_HEATMAP,
+            self.COLOR_HEAD_TOP_POS, self.COLOR_HEAD_TOP_NEG, self.COLOR_HEAD_TOP_ABS,
+        ])
+        self.color_combo.currentTextChanged.connect(self._on_mode_changed)
         ctrl.addWidget(self.color_combo)
         self.abs_check = QCheckBox("|q|")
         self.abs_check.toggled.connect(lambda _: self._repaint())
         ctrl.addWidget(self.abs_check)
         ctrl.addStretch(1)
         layout.addLayout(ctrl)
+
+        # Layer / head navigation sliders. Active after a point is clicked;
+        # let the user scrub through (layer, head) without re-clicking.
+        self.layer_slider = QSlider(Qt.Orientation.Horizontal)
+        self.layer_slider.setMinimum(0)
+        self.layer_slider.setMaximum(0)
+        self.layer_slider.setEnabled(False)
+        self.layer_value = QLabel("--")
+        self.layer_value.setMinimumWidth(28)
+        self.layer_slider.valueChanged.connect(self._on_layer_slider)
+        nav_layer = QHBoxLayout()
+        nav_layer.addWidget(QLabel("Layer:"))
+        nav_layer.addWidget(self.layer_slider, 1)
+        nav_layer.addWidget(self.layer_value)
+        layout.addLayout(nav_layer)
+
+        self.head_slider = QSlider(Qt.Orientation.Horizontal)
+        self.head_slider.setMinimum(0)
+        self.head_slider.setMaximum(0)
+        self.head_slider.setEnabled(False)
+        self.head_value = QLabel("--")
+        self.head_value.setMinimumWidth(28)
+        self.head_slider.valueChanged.connect(self._on_head_slider)
+        nav_head = QHBoxLayout()
+        nav_head.addWidget(QLabel("Head:"))
+        nav_head.addWidget(self.head_slider, 1)
+        nav_head.addWidget(self.head_value)
+        layout.addLayout(nav_head)
 
         # Sentence panel — QTextBrowser handles wrapping + HTML styling
         self.sentence = QTextBrowser()
@@ -641,7 +825,7 @@ class TextClassificationRenderer(BaseRenderer):
         layout.addWidget(self.status)
 
         # Per-click state (so colormap toggle can repaint without re-querying)
-        self._last_point = None  # (sample_idx, layer_idx, seq_pos, head)
+        self._last_point = None  # (sample_idx, layer_idx, seq_pos, head, row)
 
     # ----- lifecycle -----
 
@@ -650,12 +834,19 @@ class TextClassificationRenderer(BaseRenderer):
             self.status.setText("missing sample_display_input_text — cannot render")
             self.sentence.setHtml("")
             return
+        # `_L`, `_H`, and rank caches are set in BaseRenderer.attach.
+        self._configure_slider(self.layer_slider, self.layer_value, self._L)
+        self._configure_slider(self.head_slider, self.head_value, self._H)
+
         if self.nd_data is None:
-            self.status.setText("loaded (heatmap disabled — nd.pkl not available)")
+            self.status.setText("loaded (heatmap / head modes disabled — nd.pkl not available)")
         else:
-            self.status.setText("loaded — click a point to inspect")
+            self.status.setText(
+                f"loaded — L={self._L}, H={self._H} — click a point to inspect"
+            )
         self.sentence.setHtml('<p style="color:#888">Click a point to view its sentence…</p>')
         self._last_point = None
+        self._update_abs_check_enabled()
 
     def _on_cleared(self):
         self.sample_label.setText("sample: --")
@@ -664,6 +855,8 @@ class TextClassificationRenderer(BaseRenderer):
         self.sentence.setHtml("")
         self.status.setText("(no samples loaded)")
         self._last_point = None
+        self._configure_slider(self.layer_slider, self.layer_value, 0)
+        self._configure_slider(self.head_slider, self.head_value, 0)
 
     def _on_point(self, point_id, head):
         sample_idx = self._label_at('sample_idx', point_id)
@@ -688,7 +881,48 @@ class TextClassificationRenderer(BaseRenderer):
 
         self._last_point = (int(sample_idx), int(layer_idx), int(seq_pos), int(head), row)
 
-        # Header info
+        # Sync sliders to the click without re-triggering repaint per signal.
+        self._set_slider_silent(self.layer_slider, self.layer_value, int(layer_idx))
+        self._set_slider_silent(self.head_slider, self.head_value, int(head))
+
+        self._update_header()
+        self._repaint()
+
+    # ----- slider plumbing -----
+
+    def _on_layer_slider(self, val):
+        self.layer_value.setText(str(int(val)))
+        if self._last_point is None:
+            return
+        s, _, t, h, row = self._last_point
+        self._last_point = (s, int(val), t, h, row)
+        self._update_header()
+        self._repaint()
+
+    def _on_head_slider(self, val):
+        self.head_value.setText(str(int(val)))
+        if self._last_point is None:
+            return
+        s, l, t, _, row = self._last_point
+        self._last_point = (s, l, t, int(val), row)
+        self._update_header()
+        # Head-coloring modes pick heads themselves and ignore the slider.
+        if self.color_combo.currentText() in self._HEAD_MODES:
+            return
+        self._repaint()
+
+    def _on_mode_changed(self, _text):
+        self._update_abs_check_enabled()
+        self._repaint()
+
+    def _update_abs_check_enabled(self):
+        # |q| is only meaningful for the divergent charge heatmap.
+        self.abs_check.setEnabled(self.color_combo.currentText() == self.COLOR_HEATMAP)
+
+    def _update_header(self):
+        if self._last_point is None:
+            return
+        sample_idx, layer_idx, seq_pos, head, row = self._last_point
         self.sample_label.setText(f"sample_idx: {sample_idx} (row {row})")
         self.layer_label.setText(
             f"layer: {layer_idx}   head: {head}   token: #{seq_pos}"
@@ -702,8 +936,6 @@ class TextClassificationRenderer(BaseRenderer):
             f"<span style='color:{color}'>true: {true_label}   "
             f"pred: {pred_label}{conf}</span>"
         )
-
-        self._repaint()
 
     # ----- painting -----
 
@@ -720,22 +952,37 @@ class TextClassificationRenderer(BaseRenderer):
             self.sentence.setHtml("<p style='color:#888'>(empty sentence)</p>")
             return
 
-        # Charges (per token) for the clicked sample × layer × head
+        mode = self.color_combo.currentText()
+
+        # Branch: charge heatmap (existing path), head-coloring, or none.
         charges = None
-        if self.color_combo.currentText() == self.COLOR_HEATMAP:
-            charges = self._charges_per_token(sample_idx, layer_idx, head, T_text)
+        head_pick = None    # (T_text,) head index per token; -1 if missing
+        head_rank = None    # (T_text,) rank in picked head (for tooltip)
+        rank_mode = self._HEAD_MODES.get(mode)
+        if mode == self.COLOR_HEATMAP:
+            charges = self._charges_per_seq_pos(sample_idx, layer_idx, head, T_text)
             if charges is None:
                 self.status.setText(
                     "heatmap unavailable (nd.pkl missing or no charges/labels)"
                 )
+        elif rank_mode is not None:
+            head_pick, head_rank = self._heads_per_seq_pos(
+                sample_idx, layer_idx, T_text, rank_mode,
+            )
+            if head_pick is None:
+                self.status.setText(
+                    "head coloring unavailable (nd.pkl missing or no charges/labels)"
+                )
 
         use_abs = self.abs_check.isChecked()
         cmap, vmin, vmax = self._build_cmap_norm(charges, use_abs)
+        head_palette = gen_color_16_colors()[0] if head_pick is not None else None
 
         html_parts = ['<div style="line-height:1.7; font-family:monospace; font-size:11pt;">']
         for t, tok in enumerate(tokens):
             style = []
-            # Heatmap background
+            tip = f"seq_pos={t}"
+            # Heatmap background (Q-mode)
             if charges is not None and t < len(charges):
                 q = charges[t]
                 if not np.isnan(q):
@@ -749,6 +996,16 @@ class TextClassificationRenderer(BaseRenderer):
                     fg = self._readable_fg(rgba)
                     style.append(f"background:{bg}")
                     style.append(f"color:{fg}")
+                    tip += f"  q={q:.3g}"
+            # Per-head coloring (H-mode)
+            if head_pick is not None and t < len(head_pick) and head_pick[t] >= 0:
+                h = int(head_pick[t])
+                rgb = head_palette[h % len(head_palette)]
+                bg = matplotlib.colors.to_hex(rgb)
+                fg = self._readable_fg(rgb)
+                style.append(f"background:{bg}")
+                style.append(f"color:{fg}")
+                tip += f"  head={h}  rank={int(head_rank[t])}"
             # Highlight clicked token
             if t == seq_pos:
                 style.append("border:2px solid #ffd54a")
@@ -759,20 +1016,31 @@ class TextClassificationRenderer(BaseRenderer):
             style.append("margin:1px")
             style.append("border-radius:3px")
             html_parts.append(
-                f'<span style="{";".join(style)}" title="seq_pos={t}">'
+                f'<span style="{";".join(style)}" title="{tip}">'
                 f'{self._html_escape(tok)}</span> '
             )
         html_parts.append("</div>")
         self.sentence.setHtml("".join(html_parts))
 
         if charges is not None:
-            mode = "|q|" if use_abs else "signed q"
+            qmode = "|q|" if use_abs else "signed q"
             self.status.setText(
                 f"row={row}  layer={layer_idx}  head={head}  T_text={T_text}  "
-                f"heatmap={mode}  range=[{vmin:.3g}, {vmax:.3g}]"
+                f"heatmap={qmode}  range=[{vmin:.3g}, {vmax:.3g}]"
+            )
+        elif head_pick is not None:
+            valid = head_pick[head_pick >= 0]
+            if valid.size:
+                hist = np.bincount(valid, minlength=self._H)
+                hist_str = ", ".join(f"h{h}:{c}" for h, c in enumerate(hist) if c)
+            else:
+                hist_str = "—"
+            self.status.setText(
+                f"row={row}  layer={layer_idx}  T_text={T_text}  "
+                f"mode={rank_mode}  heads_picked={{{hist_str}}}"
             )
         else:
-            self.status.setText(f"row={row}  T_text={T_text}  (no heatmap)")
+            self.status.setText(f"row={row}  T_text={T_text}  (no coloring)")
 
     # ----- helpers -----
 
@@ -798,28 +1066,6 @@ class TextClassificationRenderer(BaseRenderer):
             return f" ({v:.3g})"
         except Exception:
             return ""
-
-    def _charges_per_token(self, sample_idx, layer_idx, head, T_text):
-        """Build a length-T_text array of charges for this (sample, layer, head)."""
-        q = self._charges_for_head(int(head))
-        sample_arr = self._label_array('sample_idx')
-        layer_arr = self._label_array('layer_idx')
-        seq_arr = self._label_array('seq_pos')
-        if q is None or sample_arr is None or seq_arr is None:
-            return None
-        mask = (sample_arr == int(sample_idx))
-        if layer_arr is not None:
-            mask &= (layer_arr == int(layer_idx))
-        idx = np.where(mask)[0]
-        if idx.size == 0:
-            return None
-        seqs = seq_arr[idx].astype(int)
-        vals = q[idx]
-        out = np.full(T_text, np.nan)
-        # Only fill positions that fall inside the displayed token range.
-        in_range = (seqs >= 0) & (seqs < T_text)
-        out[seqs[in_range]] = vals[in_range]
-        return out
 
     def _build_cmap_norm(self, charges, use_abs):
         if charges is None:
@@ -857,14 +1103,31 @@ class TextClassificationRenderer(BaseRenderer):
 # =============================================================================
 
 class TimeSeriesRegressionRenderer(BaseRenderer):
-    """Climate-style: 3 stacked plots (one per channel) of the input/target
+    """Climate-style: stacked plots (one per channel) of the input/target
     series for the selected sample, with a vertical band marking the clicked
-    `seq_pos`. Uses `sample_display_input_series` / `target_true` /
-    `target_pred` per the schema in `external/sample_display.py`.
+    `seq_pos`. When `nd.pkl` is available, also adds:
+      - a charge curve subplot (q for the slider-selected head + layer)
+      - an optional head-activity strip (per-t head with most extreme rank
+        at the clicked layer; mode chosen via the Heads combo)
+
+    Schema: `sample_display_input_series` / `target_true` / `target_pred`
+    per `external/sample_display.py`. Reused for `sequence_prediction`
+    (peaks) since the schema matches.
     """
 
     KIND = 'time_series_regression'
     BAND_HALF_WIDTH = 1  # ±1 timestep around the clicked seq_pos
+
+    HEADS_NONE = "Heads: none"
+    HEADS_TOP_POS = "Heads: top +q"
+    HEADS_TOP_NEG = "Heads: top -q"
+    HEADS_TOP_ABS = "Heads: top |q|"
+
+    _HEAD_MODES = {
+        HEADS_TOP_POS: 'top_pos',
+        HEADS_TOP_NEG: 'top_neg',
+        HEADS_TOP_ABS: 'top_abs',
+    }
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -880,12 +1143,50 @@ class TimeSeriesRegressionRenderer(BaseRenderer):
         info_layout.addWidget(self.target_label, 1)
         layout.addWidget(info_box)
 
-        self.figure = Figure(figsize=(6, 6), tight_layout=True)
+        # Heads-mode combo (None / top +q / top -q / top |q|)
+        ctrl = QHBoxLayout()
+        ctrl.addWidget(QLabel("Heads:"))
+        self.heads_combo = QComboBox()
+        self.heads_combo.addItems([
+            self.HEADS_NONE, self.HEADS_TOP_POS,
+            self.HEADS_TOP_NEG, self.HEADS_TOP_ABS,
+        ])
+        self.heads_combo.currentTextChanged.connect(lambda _: self._repaint())
+        ctrl.addWidget(self.heads_combo)
+        ctrl.addStretch(1)
+        layout.addLayout(ctrl)
+
+        # Layer / head sliders — same shape as TextClassificationRenderer.
+        self.layer_slider = QSlider(Qt.Orientation.Horizontal)
+        self.layer_slider.setMinimum(0); self.layer_slider.setMaximum(0)
+        self.layer_slider.setEnabled(False)
+        self.layer_value = QLabel("--"); self.layer_value.setMinimumWidth(28)
+        self.layer_slider.valueChanged.connect(self._on_layer_slider)
+        nav_layer = QHBoxLayout()
+        nav_layer.addWidget(QLabel("Layer:"))
+        nav_layer.addWidget(self.layer_slider, 1)
+        nav_layer.addWidget(self.layer_value)
+        layout.addLayout(nav_layer)
+
+        self.head_slider = QSlider(Qt.Orientation.Horizontal)
+        self.head_slider.setMinimum(0); self.head_slider.setMaximum(0)
+        self.head_slider.setEnabled(False)
+        self.head_value = QLabel("--"); self.head_value.setMinimumWidth(28)
+        self.head_slider.valueChanged.connect(self._on_head_slider)
+        nav_head = QHBoxLayout()
+        nav_head.addWidget(QLabel("Head:"))
+        nav_head.addWidget(self.head_slider, 1)
+        nav_head.addWidget(self.head_value)
+        layout.addLayout(nav_head)
+
+        self.figure = Figure(figsize=(6, 7), tight_layout=True)
         self.canvas = FigureCanvas(self.figure)
         layout.addWidget(self.canvas, 1)
 
         self.status = QLabel("(no samples loaded)")
         layout.addWidget(self.status)
+
+        self._last_point = None  # (sample_idx, layer_idx, seq_pos, head, row)
 
     # ----- lifecycle -----
 
@@ -898,29 +1199,35 @@ class TimeSeriesRegressionRenderer(BaseRenderer):
                 self.status.setText(f"missing {required} — cannot render")
                 self._draw_empty()
                 return
+        # `_L`, `_H` set by BaseRenderer.attach.
+        self._configure_slider(self.layer_slider, self.layer_value, self._L)
+        self._configure_slider(self.head_slider, self.head_value, self._H)
+
         names = d.get('sample_display_input_names')
         names = list(names) if names is not None else None
         self.status.setText(
             f"loaded: input={d['sample_display_input_series'].shape}, "
-            f"channels={names}"
+            f"channels={names}, L={self._L}, H={self._H}"
         )
         self._draw_empty("Click a point to inspect a time step")
+        self._last_point = None
 
     def _on_cleared(self):
         self.sample_label.setText("sample_idx: --")
         self.seq_label.setText("seq_pos: --")
         self.target_label.setText("target_true / target_pred: --")
         self.status.setText("(no samples loaded)")
+        self._configure_slider(self.layer_slider, self.layer_value, 0)
+        self._configure_slider(self.head_slider, self.head_value, 0)
+        self._last_point = None
         self._draw_empty()
 
     def _on_point(self, point_id, head):
         d = self.data
         sample_idx = self._label_at('sample_idx', point_id)
+        layer_idx = self._label_at('layer_idx', point_id, default=0)
         seq_pos = self._label_at('seq_pos', point_id)
 
-        # Resolve sample_idx → row in the per-sample arrays. The npz uses
-        # sample_display_sample_idx as the row index; if labels.sample_idx is
-        # the global dataset index, we need to map it back.
         sd_sample_idx = d.get('sample_display_sample_idx')
         if sample_idx is None or sd_sample_idx is None:
             self.status.setText(f"point {point_id}: missing sample_idx label")
@@ -934,10 +1241,35 @@ class TimeSeriesRegressionRenderer(BaseRenderer):
             return
         row = int(rows[0])
 
+        seq_int = int(seq_pos) if isinstance(seq_pos, (int, np.integer)) else 0
+        self._last_point = (int(sample_idx), int(layer_idx), seq_int, int(head), row)
+
+        self._set_slider_silent(self.layer_slider, self.layer_value, int(layer_idx))
+        self._set_slider_silent(self.head_slider, self.head_value, int(head))
+
         self.sample_label.setText(f"sample_idx: {sample_idx} (row {row})")
         self.seq_label.setText(f"seq_pos: {seq_pos}")
+        self._repaint()
 
-        self._draw(row, seq_pos)
+    # ----- slider handlers -----
+
+    def _on_layer_slider(self, val):
+        self.layer_value.setText(str(int(val)))
+        if self._last_point is None:
+            return
+        s, _, t, h, row = self._last_point
+        self._last_point = (s, int(val), t, h, row)
+        self._repaint()
+
+    def _on_head_slider(self, val):
+        self.head_value.setText(str(int(val)))
+        if self._last_point is None:
+            return
+        s, l, t, _, row = self._last_point
+        self._last_point = (s, l, t, int(val), row)
+        # Charge curve depends on head; head-activity strip does not. Either
+        # way a redraw is cheap.
+        self._repaint()
 
     # ----- drawing -----
 
@@ -950,7 +1282,11 @@ class TimeSeriesRegressionRenderer(BaseRenderer):
             ax.axis('off')
         self.canvas.draw_idle()
 
-    def _draw(self, row, seq_pos):
+    def _repaint(self):
+        if self._last_point is None or self.data is None:
+            return
+        sample_idx, layer_idx, seq_pos, head, row = self._last_point
+
         d = self.data
         inp = np.asarray(d['sample_display_input_series'])     # (B, T, C)
         tgt_true = np.asarray(d['sample_display_target_true']) # (B, T, C')
@@ -961,17 +1297,46 @@ class TimeSeriesRegressionRenderer(BaseRenderer):
         tgt_names = d.get('sample_display_target_names')
         tgt_names = list(tgt_names) if tgt_names is not None else None
 
-        # One row per input channel; overlay matching target if name aligns.
         C = inp.shape[2]
         T = inp.shape[1]
+
+        # Charge curve + head-activity strip availability
+        charges = self._charges_per_seq_pos(sample_idx, layer_idx, head, T)
+        heads_mode = self._HEAD_MODES.get(self.heads_combo.currentText())
+        head_pick = head_rank = None
+        if heads_mode is not None:
+            head_pick, head_rank = self._heads_per_seq_pos(
+                sample_idx, layer_idx, T, heads_mode,
+            )
+
+        # Decide subplot grid: C series + (charge curve if available) +
+        # (head strip if mode set & data available).
+        n_extra = (1 if charges is not None else 0) + (1 if head_pick is not None else 0)
+        n_rows = C + n_extra
+        # Strip is short; everything else is taller. Use height_ratios.
+        hratios = [3] * C + ([2] if charges is not None else []) + (
+            [0.6] if head_pick is not None else [])
+
         self.figure.clear()
-        axes = self.figure.subplots(C, 1, sharex=True, squeeze=False)[:, 0]
+        gs = self.figure.add_gridspec(n_rows, 1, height_ratios=hratios)
+        axes_series = [self.figure.add_subplot(gs[c, 0]) for c in range(C)]
+        # Share x across all panels.
+        for ax in axes_series[1:]:
+            ax.sharex(axes_series[0])
+        ax_charge = ax_strip = None
+        next_row = C
+        if charges is not None:
+            ax_charge = self.figure.add_subplot(gs[next_row, 0], sharex=axes_series[0])
+            next_row += 1
+        if head_pick is not None:
+            ax_strip = self.figure.add_subplot(gs[next_row, 0], sharex=axes_series[0])
 
         x = np.arange(T)
-        for c, ax in enumerate(axes):
+
+        # Series subplots
+        for c, ax in enumerate(axes_series):
             label_in = in_names[c] if in_names is not None else f'in[{c}]'
             ax.plot(x, inp[row, :, c], color='C0', label=label_in)
-
             if tgt_names is not None and label_in.lstrip('ig_') in tgt_names:
                 tc = tgt_names.index(label_in.lstrip('ig_'))
                 ax.plot(x, tgt_true[row, :, tc], color='C2', linestyle='--',
@@ -983,20 +1348,47 @@ class TimeSeriesRegressionRenderer(BaseRenderer):
                         label='true')
                 ax.plot(x, tgt_pred[row, :, c], color='C3', linestyle=':',
                         label='pred')
-
-            if isinstance(seq_pos, (int, np.integer)) and 0 <= seq_pos < T:
-                lo = max(0, seq_pos - self.BAND_HALF_WIDTH)
-                hi = min(T - 1, seq_pos + self.BAND_HALF_WIDTH)
-                ax.axvspan(lo, hi, color='red', alpha=0.18)
-                ax.axvline(seq_pos, color='red', alpha=0.6, linewidth=1)
-
+            self._mark_seq_pos(ax, seq_pos, T)
             ax.set_ylabel(label_in, fontsize=8)
             ax.legend(fontsize=7, loc='upper right')
             ax.grid(True, alpha=0.3)
+            ax.tick_params(labelbottom=False)
 
-        axes[-1].set_xlabel("seq_pos")
+        # Charge curve subplot
+        if ax_charge is not None:
+            ax_charge.plot(x, charges, color='#cc6', linewidth=1.2,
+                           label=f'q[h={head}, l={layer_idx}]')
+            ax_charge.fill_between(x, 0, charges, color='#cc6', alpha=0.18,
+                                   where=np.isfinite(charges))
+            ax_charge.axhline(0, color='#888', linewidth=0.6, alpha=0.6)
+            self._mark_seq_pos(ax_charge, seq_pos, T)
+            ax_charge.set_ylabel("q", fontsize=8)
+            ax_charge.legend(fontsize=7, loc='upper right')
+            ax_charge.grid(True, alpha=0.3)
+            ax_charge.tick_params(labelbottom=(ax_strip is None))
 
-        # Update target text
+        # Head-activity strip (one row of colored squares)
+        if ax_strip is not None:
+            palette = gen_color_16_colors()[0]   # (16, 3)
+            colors_t = np.full((T, 3), 0.27, dtype=float)  # neutral '#444'
+            for t in range(T):
+                h = int(head_pick[t])
+                if h >= 0:
+                    colors_t[t] = palette[h % len(palette)]
+            ax_strip.imshow(colors_t.reshape(1, T, 3), aspect='auto',
+                            extent=(-0.5, T - 0.5, 0, 1), interpolation='nearest')
+            ax_strip.set_ylim(0, 1)
+            ax_strip.set_yticks([])
+            ax_strip.set_ylabel("head", fontsize=8)
+            self._mark_seq_pos(ax_strip, seq_pos, T, vline_only=True)
+
+        # Final x-axis label on the bottom-most axis
+        bottom = ax_strip if ax_strip is not None else (
+            ax_charge if ax_charge is not None else axes_series[-1])
+        bottom.set_xlabel("seq_pos")
+        bottom.tick_params(labelbottom=True)
+
+        # Header target text
         if isinstance(seq_pos, (int, np.integer)) and tgt_names is not None:
             try:
                 tt = tgt_true[row, seq_pos]
@@ -1006,8 +1398,30 @@ class TimeSeriesRegressionRenderer(BaseRenderer):
                 self.target_label.setText(f"true: {vals_t}   |   pred: {vals_p}")
             except Exception:
                 self.target_label.setText("target: (unavailable)")
-        self.status.setText(f"row={row}, seq_pos={seq_pos}")
+
+        # Status: include a head-pick histogram when available
+        bits = [f"row={row}", f"layer={layer_idx}", f"head={head}",
+                f"seq_pos={seq_pos}"]
+        if head_pick is not None:
+            valid = head_pick[head_pick >= 0]
+            if valid.size:
+                hist = np.bincount(valid, minlength=self._H)
+                hist_str = ", ".join(f"h{h}:{c}" for h, c in enumerate(hist) if c)
+            else:
+                hist_str = "—"
+            bits.append(f"mode={heads_mode}")
+            bits.append(f"heads_picked={{{hist_str}}}")
+        self.status.setText("  ".join(bits))
         self.canvas.draw_idle()
+
+    def _mark_seq_pos(self, ax, seq_pos, T, vline_only=False):
+        if not isinstance(seq_pos, (int, np.integer)) or not (0 <= seq_pos < T):
+            return
+        if not vline_only:
+            lo = max(0, seq_pos - self.BAND_HALF_WIDTH)
+            hi = min(T - 1, seq_pos + self.BAND_HALF_WIDTH)
+            ax.axvspan(lo, hi, color='red', alpha=0.18)
+        ax.axvline(seq_pos, color='red', alpha=0.6, linewidth=1)
 
 
 # =============================================================================
