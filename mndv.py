@@ -1390,7 +1390,7 @@ class MainWindow(QMainWindow):
         field_mod_row = QHBoxLayout()
         field_mod_row.addWidget(QLabel("Field:"))
         self.field_modifier_combo = QComboBox()
-        self.field_modifier_combo.addItems(['force', 'link_layers', 'link_sequence'])
+        self.field_modifier_combo.addItems(['force', 'force_max1', 'link_layers', 'link_sequence'])
         self.field_modifier_combo.currentIndexChanged.connect(self._on_field_modifier_changed)
         self.field_modifier_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         field_mod_row.addWidget(self.field_modifier_combo, 1)

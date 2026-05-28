@@ -100,6 +100,8 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 | `tasks/todo_field_modifiers.md` | Partially done (priority 3) — `sub_layer0` done; test dataset + visual verify pending |
 | `tasks/todo_platforms_deployment.md` | Open (priority 4) — Mac test + pip packaging |
 | `tasks/todo_synth_dataset_viz.md` | Open — diagnostic plots for MuRS imports (scalar field, labels, sequence) |
+| `tasks/todo_selection_highlight_layer.md` | Open — second point-cloud layer for selected-point highlighting; cross-head + display↔renderer linking |
+| `tasks/todo_text_underline_selected.md` | Open — underline selected token in text renderer (in addition to bold) |
 | `tasks/lessons.md` | Accumulated lessons from corrections |
 | `tasks/completed/` | Archived completed todos |
 | `tasks/completed/completed_20260427_batch_splitting.md` | Done — slice MuRS imports into per-batch `bNNN/` dataset folders (v3.7.8) |

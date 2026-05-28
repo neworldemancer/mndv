@@ -307,6 +307,17 @@ class Open3DRenderClient:
                 field_dict['link_layers'] = xyz[self._next_layer_map] - xyz
             if self._next_seq_map is not None:
                 field_dict['link_sequence'] = xyz[self._next_seq_map] - xyz
+            # `force_max1`: per-head max-norm = 1 normalization of the stored
+            # field. The frame's 3rd field component is the complementary-depth
+            # norm `uvz`, so |[u, v, uvz]| equals the full Nd norm of `f` —
+            # rotation-invariant under datatour, hence the same scale factor
+            # falls out of every frame (no cross-frame caching needed).
+            if 'force' in field_dict:
+                f = np.asarray(field_dict['force'])
+                norms = np.linalg.norm(f, axis=1)
+                max_norm = float(norms.max()) if norms.size else 0.0
+                if max_norm > 0:
+                    field_dict['force_max1'] = f / max_norm
             # Select active field by modifier mode; fall back to first available if key missing
             active_field = field_dict.get(self.field_modifier_mode)
             if active_field is None and field_dict:

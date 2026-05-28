@@ -6,6 +6,7 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.12 | 2026-05-04 | Field modifier `force_max1` — per-head max-norm = 1 normalization; frame-invariant since `uvz` carries complementary depth |
 | v3.7.11 | 2026-05-04 | Time-series renderer: charge curve subplot + head-activity strip + layer/head sliders (mirrors text renderer); rank/charge helpers refactored into `BaseRenderer` |
 | v3.7.10 | 2026-05-01 | Text renderer: head-coloring modes (`top +q` / `top -q` / `top |q|`) and layer/head navigation sliders for click-then-scrub inspection |
 | v3.7.9  | 2026-04-27 | `samples.npz` schema co-located with `nd.pkl` (copied/sliced on import); unified `display_client.py` with kind-based renderer dispatch; concrete time-series-regression renderer for climate |
@@ -20,6 +21,23 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 | v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
 | v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
 | v3.6.0  | 2026-01-20 | ZMQ client-server architecture |
+
+---
+
+## [v3.7.12] - 2026-05-04
+
+### Added
+- **Field modifier `force_max1`** — new entry in the Field selector
+  that renders the stored `'force'` field divided by its per-head
+  maximum norm (so the longest vector is unit length, all others
+  preserve their relative magnitude). Computed in `mndv_cli.py ::
+  set_points` alongside `link_layers` / `link_sequence`. The stored
+  field's third component is the complementary-depth norm `uvz`, so
+  `|[u, v, uvz]|` equals the full Nd norm and is invariant under
+  datatour rotation — the same scale factor falls out of every frame
+  and no cross-frame caching is needed. Each head client computes its
+  own factor independently. The Field Scale slider sits on top
+  unchanged: pick `force_max1`, then dial the slider to taste.
 
 ---
 

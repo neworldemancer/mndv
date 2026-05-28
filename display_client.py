@@ -345,6 +345,29 @@ class BaseRenderer(QWidget):
         out[seqs[in_range]] = vals[in_range]
         return out
 
+    def _charges_aggregate_layers(self, sample_idx, head, T, use_abs, agg):
+        """Return (T,) charges aggregated across all layers for (sample, head).
+
+        agg: 'sum' | 'rms'. use_abs applies abs per-layer before aggregating.
+        """
+        layer_arr = self._label_array('layer_idx')
+        if layer_arr is None:
+            return None
+        layers = np.unique(layer_arr).astype(int)
+        stacked = []
+        for layer in layers:
+            q = self._charges_per_seq_pos(sample_idx, layer, head, T)
+            if q is not None:
+                stacked.append(q)
+        if not stacked:
+            return None
+        arr = np.array(stacked)  # (L, T)
+        if use_abs:
+            arr = np.abs(arr)
+        if agg == 'sum':
+            return np.nansum(arr, axis=0)
+        return np.sqrt(np.nanmean(arr ** 2, axis=0))  # rms
+
     # ----- slider helpers (used by renderers with layer/head sliders) -----
 
     @staticmethod
@@ -742,6 +765,8 @@ class TextClassificationRenderer(BaseRenderer):
 
     COLOR_NONE = "None (highlight only)"
     COLOR_HEATMAP = "Charge heatmap"
+    COLOR_HEATMAP_SUM = "Charge: sum layers"
+    COLOR_HEATMAP_RMS = "Charge: RMS layers"
     COLOR_HEAD_TOP_POS = "Head: top +q"
     COLOR_HEAD_TOP_NEG = "Head: top -q"
     COLOR_HEAD_TOP_ABS = "Head: top |q|"
@@ -751,6 +776,10 @@ class TextClassificationRenderer(BaseRenderer):
         COLOR_HEAD_TOP_POS: 'top_pos',
         COLOR_HEAD_TOP_NEG: 'top_neg',
         COLOR_HEAD_TOP_ABS: 'top_abs',
+    }
+    _AGGREGATE_MODES = {
+        COLOR_HEATMAP_SUM: 'sum',
+        COLOR_HEATMAP_RMS: 'rms',
     }
 
     def __init__(self, parent=None):
@@ -775,6 +804,7 @@ class TextClassificationRenderer(BaseRenderer):
         self.color_combo = QComboBox()
         self.color_combo.addItems([
             self.COLOR_NONE, self.COLOR_HEATMAP,
+            self.COLOR_HEATMAP_SUM, self.COLOR_HEATMAP_RMS,
             self.COLOR_HEAD_TOP_POS, self.COLOR_HEAD_TOP_NEG, self.COLOR_HEAD_TOP_ABS,
         ])
         self.color_combo.currentTextChanged.connect(self._on_mode_changed)
@@ -913,11 +943,16 @@ class TextClassificationRenderer(BaseRenderer):
 
     def _on_mode_changed(self, _text):
         self._update_abs_check_enabled()
+        is_aggregate = self.color_combo.currentText() in self._AGGREGATE_MODES
+        if self._L > 1:
+            self.layer_slider.setEnabled(not is_aggregate)
         self._repaint()
 
     def _update_abs_check_enabled(self):
-        # |q| is only meaningful for the divergent charge heatmap.
-        self.abs_check.setEnabled(self.color_combo.currentText() == self.COLOR_HEATMAP)
+        mode = self.color_combo.currentText()
+        self.abs_check.setEnabled(
+            mode in (self.COLOR_HEATMAP, self.COLOR_HEATMAP_SUM, self.COLOR_HEATMAP_RMS)
+        )
 
     def _update_header(self):
         if self._last_point is None:
@@ -953,17 +988,25 @@ class TextClassificationRenderer(BaseRenderer):
             return
 
         mode = self.color_combo.currentText()
+        use_abs = self.abs_check.isChecked()
 
-        # Branch: charge heatmap (existing path), head-coloring, or none.
+        # Branch: charge heatmap, layer-aggregate, head-coloring, or none.
         charges = None
         head_pick = None    # (T_text,) head index per token; -1 if missing
         head_rank = None    # (T_text,) rank in picked head (for tooltip)
         rank_mode = self._HEAD_MODES.get(mode)
+        agg_mode = self._AGGREGATE_MODES.get(mode)
         if mode == self.COLOR_HEATMAP:
             charges = self._charges_per_seq_pos(sample_idx, layer_idx, head, T_text)
             if charges is None:
                 self.status.setText(
                     "heatmap unavailable (nd.pkl missing or no charges/labels)"
+                )
+        elif agg_mode is not None:
+            charges = self._charges_aggregate_layers(sample_idx, head, T_text, use_abs, agg_mode)
+            if charges is None:
+                self.status.setText(
+                    "aggregate unavailable (nd.pkl missing or no charges/labels)"
                 )
         elif rank_mode is not None:
             head_pick, head_rank = self._heads_per_seq_pos(
@@ -974,7 +1017,6 @@ class TextClassificationRenderer(BaseRenderer):
                     "head coloring unavailable (nd.pkl missing or no charges/labels)"
                 )
 
-        use_abs = self.abs_check.isChecked()
         cmap, vmin, vmax = self._build_cmap_norm(charges, use_abs)
         head_palette = gen_color_16_colors()[0] if head_pick is not None else None
 
@@ -1022,7 +1064,13 @@ class TextClassificationRenderer(BaseRenderer):
         html_parts.append("</div>")
         self.sentence.setHtml("".join(html_parts))
 
-        if charges is not None:
+        if charges is not None and agg_mode is not None:
+            qmode = "|q|" if use_abs else "signed q"
+            self.status.setText(
+                f"row={row}  head={head}  T_text={T_text}  "
+                f"{agg_mode}({qmode}) across {self._L} layers  range=[{vmin:.3g}, {vmax:.3g}]"
+            )
+        elif charges is not None:
             qmode = "|q|" if use_abs else "signed q"
             self.status.setText(
                 f"row={row}  layer={layer_idx}  head={head}  T_text={T_text}  "

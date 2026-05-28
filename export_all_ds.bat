@@ -1,0 +1,1 @@
+python generate_datasets.py --import-murs-condition-target-all R:\projects\MuRS\repo_MV\Transformer_MSU\results\ --generate-frames --n-rot 5 --n-steps 90 --batch-size 4  --max-batches 4

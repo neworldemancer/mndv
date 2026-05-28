@@ -908,19 +908,20 @@ def peek_samples_kind(ds_dir):
         return None
 
 
-def write_samples_chunk(src_npz_path, dst_npz_path, start=None, end=None):
-    """Copy (start=end=None) or slice a `sample_display_*` schema NPZ.
+def write_samples_chunk(src_npz_path, dst_npz_path, start=None, end=None, indices=None):
+    """Copy or slice/select a `sample_display_*` schema NPZ.
 
     The B (per-sample) dimension is taken from `sample_display_sample_idx`.
-    Arrays whose leading dim equals B are sliced `[start:end]`; everything
-    else (shared / metadata arrays) is copied as-is. See
-    `external/sample_display.py` for the schema authority.
+    Pass `indices` (array-like of ints) for arbitrary selection, or `start`/
+    `end` for a contiguous slice. Arrays whose leading dim equals B are
+    indexed; everything else is copied as-is. See `external/sample_display.py`
+    for the schema authority.
     """
     import shutil
     src_npz_path = Path(src_npz_path)
     dst_npz_path = Path(dst_npz_path)
 
-    if start is None and end is None:
+    if indices is None and start is None and end is None:
         shutil.copy2(src_npz_path, dst_npz_path)
         return
 
@@ -935,7 +936,7 @@ def write_samples_chunk(src_npz_path, dst_npz_path, start=None, end=None):
         for key in src.files:
             arr = src[key]
             if arr.ndim >= 1 and arr.shape[0] == B:
-                out[key] = arr[start:end]
+                out[key] = arr[indices] if indices is not None else arr[start:end]
             else:
                 out[key] = arr
     np.savez(dst_npz_path, **out)
@@ -944,14 +945,15 @@ def write_samples_chunk(src_npz_path, dst_npz_path, start=None, end=None):
 CLASSIFICATION_KINDS = {'text_classification', 'tabular_classification'}
 
 
-def read_classification_targets(samples_path, start=None, end=None):
+def read_classification_targets(samples_path, start=None, end=None, indices=None):
     """Return `(target_idx, pred_idx, label_names)` from a classification npz.
 
     For `samples.npz` files whose `sample_display_kind` is in
     `CLASSIFICATION_KINDS`, decode the per-sample true and predicted class
     *strings* into integer indices over `sample_display_label_names`. When
-    `start`/`end` are given the per-sample arrays are sliced first (same
-    convention as `write_samples_chunk`).
+    `indices` is given (array-like of ints) the per-sample arrays are fancy-
+    indexed; otherwise `start`/`end` slice them (same convention as
+    `write_samples_chunk`).
 
     Strings absent from the vocab map to `-1` (sentinel — `generate_all_colors`
     treats it as just another class). Returns `None` for any of: missing file,
@@ -980,7 +982,11 @@ def read_classification_targets(samples_path, start=None, end=None):
     except Exception:
         return None
 
-    if start is not None or end is not None:
+    if indices is not None:
+        indices = np.asarray(indices)
+        target_str = target_str[indices]
+        pred_str = pred_str[indices]
+    elif start is not None or end is not None:
         target_str = target_str[start:end]
         pred_str = pred_str[start:end]
 
