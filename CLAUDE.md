@@ -93,6 +93,7 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 
 | File | Status |
 |------|--------|
+| `tasks/todo_generate_examples.md` | **Open** — "Generate Examples" button: build canonical `datatour` example datasets (layers/rotation-field/charge) per Dims×Heads |
 | `tasks/todo_display_types_spec.md` | **Open (priority 1)** — spec the role + load contract per display client; routing v2 (kind-based) shipped in v3.7.9 |
 | `tasks/todo_text_h_coloring.md` | **In progress** — Head-coloring modes + layer/head sliders for text renderer |
 | `tasks/todo_timeseries_h_coloring.md` | **In progress** — Charge curve + head-activity strip + nav sliders for time-series renderer |
