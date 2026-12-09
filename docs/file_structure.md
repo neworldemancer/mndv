@@ -37,7 +37,7 @@ user_conda_path.bat/.sh     # (gitignored, optional) Legacy conda env used when 
 ## Dataset Generation
 
 ```
-generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN) — runs in mursvis_3.12
+generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN) — runs in the main `.venv` (FCN/CNN via `envs/torch`)
 generate_datasets_torch.py  # PyTorch training/inference — runs in envs/torch via `uv run --project envs/torch`
 datasets_config.yml         # Dataset generation configuration (datasets, models, frame settings)
 envs/torch/                 # Isolated torch env: pyproject.toml, uv.lock, .python-version (3.14), .venv/ (gitignored)
