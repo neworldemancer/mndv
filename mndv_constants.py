@@ -130,6 +130,21 @@ FIELD_LINE_WIDTH_SLIDER = SliderConfig(
     command_param='width',
 )
 
+# Stereo parallax scale: slider -100..+100 maps to scale -0.1..+0.1 (÷1000).
+# Default 0 = no parallax (double-click resets). Only active in stereo mode.
+PARALLAX_SLIDER = SliderConfig(
+    name='parallax',
+    label='Parallax:',
+    slider_min=-100,
+    slider_max=100,
+    slider_default=0,
+    display_divisor=1000.0,
+    send_divisor=1000.0,
+    display_format="{value:+.3f}",
+    command='SET_PARALLAX',
+    command_param='scale',
+)
+
 # Background RGB Sliders (all same config except name)
 BACKGROUND_RED_SLIDER = SliderConfig(
     name='red',

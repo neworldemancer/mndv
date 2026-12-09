@@ -2,34 +2,17 @@ Help the user launch NDV Display.
 
 ## Check environment first
 
-1. Read `user_conda_path.bat` in the project root (if it exists).
-   It contains the machine-local conda path, e.g.:
-       call C:\Users\Mykhailo\miniforge3\condabin\conda.bat activate mursvis_3.12
-   If the file is missing, the default path from `m.bat` is used:
-       d:\development\miniforge3\condabin\conda.bat
-
-2. Confirm the env is set up:
-   - `user_conda_path.bat` (or `user_conda_path.sh`) exists → custom path configured ✓
-   - File missing → user should create it if conda isn't at the default path
+- Windows: `.venv/Scripts/python.exe` and `.venv-wsl/bin/python` exist → installed ✓.
+  Otherwise: run `install.bat` (also after every `git pull`).
+- macOS / Linux: `.venv/bin/python` exists → installed ✓. Otherwise `./install.sh`.
+- Self-check any time: `uv run python mndv_check.py`.
 
 ## Launch instructions to give the user
 
-**Windows (cmd):**
-```batch
-m.bat
-```
+**Windows:** `mndv.bat` (alias `m.bat`) — host on Windows, render heads spawned in WSL.
+**macOS / Linux:** `./mndv.sh` (alias `./m.sh`) — everything native.
 
-**Git Bash / WSL:**
-```bash
-./m.sh
-```
-
-Both scripts:
-- Check for `user_conda_path.bat` / `user_conda_path.sh` and use that path if present
-- Fall back to `d:\development\miniforge3\condabin\conda.bat`
-- Activate `mursvis_3.12` environment
-- Start WSL (Windows only, ensures WSL IP detection works)
-- Run `python mndv.py`
+Legacy: if no `.venv` exists but `user_conda_path.bat/.sh` does, the launchers activate that conda env.
 
 ## Usage after launch
 
@@ -42,8 +25,7 @@ Both scripts:
 
 ## Troubleshooting
 
-- **"Could not find WSL adapter IP"** — WSL isn't started; run `wsl --status` or let `m.bat` handle it
+- **Blank viewports on Windows** — `.venv-wsl` missing? re-run `install.bat`; check `logs/client_*.log`
 - **Blank viewports** — clients may not have connected yet; wait a few seconds or click Render All
 - **Port conflict** — host auto-increments port (5555→5556→…); check logs/ for actual port used
-- **Missing `user_conda_path.bat`** — create it with the correct path for this machine
-  (see `docs/env_setup.md`)
+- **Install problems** — see `docs/env_setup.md#troubleshooting`

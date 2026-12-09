@@ -1,12 +1,24 @@
 [project]
 name = "mndv"
-version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
-requires-python = ">=3.10"
+version = "3.7.15"
+description = "Multi-head Native-Dimensional Visualizer: n-D point clouds seen through animated (2+rest)-D projections"
+readme = "readme.md"
+requires-python = ">=3.10,<3.13"  # Open3D 0.19 wheels stop at 3.12
 dependencies = [
     "numpy>=2.2.6",
     "open3d>=0.19.0",
-    "pyqt6>=6.10.2",
+    "pyqt6>=6.8",
     "pyzmq>=26.0.0",
+    "pyyaml>=6.0",
+    "datatour>=0.2.10",
+    "matplotlib>=3.9",
+    "scipy>=1.13",
+    "scikit-learn>=1.5",
+    "umap-learn>=0.5",
+    "pillow>=10.0",
 ]
+
+[tool.uv]
+# Always use uv's own Python builds: a conda/system interpreter can break the
+# PyQt6/Open3D wheels (e.g. conda's DLL search path on Windows).
+python-preference = "only-managed"

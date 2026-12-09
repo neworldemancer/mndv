@@ -1,7 +1,20 @@
 # Generate Example Datasets (button + generator)
 
-**Status**: Open — spec'd, not started
-**Priority**: TBD (slot into table when starting)
+**Status**: Done (v3.7.13) — CLI-verified; UI verified by author 2026-12-09
+**Priority**: TBD
+
+## Resolved open items
+- **T / n_rot / n_steps**: taken from the Data tab's **Points / Rots / Steps** fields.
+- **Per-head variation**: field shared across heads; **positions** offset by
+  `±v/p` per sequence `-v/4, +v/4, -v/3, +v/3, …` (divisor `max(4-pair,1)`).
+- **Frames**: pre-built per dataset with shared `rot_seed` (identical projection across heads).
+- **sphere_equators**: deduped to `C(N,2)` distinct equators (8D ≈ 1.6k pts, not 1.2M — ~99% were duplicate axis-permutation copies); capped at 8D to bound the internal `n!` permutation enumeration.
+
+### CLI verification (passed)
+- 6 datasets created: cube_5D, table_4D, ball_shell/sphere_equators/filled_cube/filled_sphere at N.
+- 4 layers present; charge `r == ||points_h||` per head.
+- **field identical across heads**; positions offset (`p1 - p0 == v/2` for H=2);
+  frame `xyz` differs per head by the offset while projection rotation is shared.
 
 ## Goal
 
@@ -37,16 +50,13 @@ mNDV format expects: per-layer points, a rotation **field**, and a distance
 
 ### Layers
 - Add a "layers" axis: layer `l` = the whole shape's points scaled by
-  `scales = [0.6, 0.8, 0.9, 1.0]` (L = 4).
+  `scales = [0.7, 0.8, 0.9, 1.0]` (L = 4).
 - Flatten in **(layer, sample)** order, like `generate_test_vectors_dataset`:
   - `points = vstack([s_l * pts_base for s_l in scales])`  → `(L*T, D)`
   - labels (MuRS convention): `layer_idx = repeat(arange(L), T)`,
     `sample_idx = tile(arange(T), L)`.
 
-### Charges
-- `charges['r'] = ||p||` — Euclidean distance from origin, **per (scaled) point**.
-
-### Field — rotation by ~10°
+### Field — rotation by ~10° (shared by all heads)
 - The field **vector** `v` = the displacement that **rotates each point by ~10°**
   about the origin in the (0,1) plane (finite rotation, so an arrow tip lands on
   the rotated point):
@@ -54,28 +64,31 @@ mNDV format expects: per-layer points, a rotation **field**, and a distance
   v(p) = R_(0,1)(theta) · p − p,   theta ≈ 10°
   ```
   (Compute on the scaled per-layer points.) Helper: `rotate_in_plane(pts, theta, i=0, j=1)`.
+- **Every head carries this same `v`.**
 
-### Heads — sign/divisor sequence
-"vector" below = the field vector `v` defined above. Heads come in **pairs**;
-each pair uses a smaller scalar divisor `p`, starting at `p = 4` and decreasing
-by 1 per pair. Within a pair: **negative first, then positive**.
+### Heads — position offset sequence
+The field is identical across heads; each head's **positions** are offset by
+`±v/p`. Heads come in **pairs**; each pair uses a smaller divisor `p` (4, 3, 2, …),
+negative first then positive. So across heads you see the same arrows over
+slightly displaced point clouds.
 
-Author's intended sequence (head 0,1,2,3,4,5, …):
+Offset sequence (head 0,1,2,3,4,5, …):
 ```
 -v/4, +v/4,  -v/3, +v/3,  -v/2, +v/2,  …
 ```
-Per-head formula:
+Per-head formula (`head_offset`):
 ```
-pair  = h // 2
-p     = 4 - pair          # 4, 3, 2, …  (floor at 1; flag if H needs >6 heads)
-sign  = -1 if h even else +1
-field_h = sign * v / p
+pair = h // 2
+p    = max(4 - pair, 1)    # 4, 3, 2, … floored at 1
+sign = -1 if h even else +1
+points_h = points + sign * v / p
 ```
-- **H = 1** → single head `-v/4` (head 0 of the sequence).
-- **H = 2** → `-v/4, +v/4`.
+- **H = 1** → `points - v/4` (head 0 of the sequence).
+- **H = 2** → `points - v/4`, `points + v/4`.
 - Odd H ⇒ last pair has only its negative member.
-- `p` decreasing-from-4 is **to be tested/tuned**; floor `p ≥ 1` so >6 heads
-  don't divide by zero.
+
+### Charges
+- `charges['r'] = ||points_h||` — distance from origin, **per head's offset points**.
 
 ### Projection frames — IDENTICAL across heads ⚠️
 **Hard requirement:** every head in a given example dataset must be projected
@@ -101,9 +114,9 @@ angle).
 
 ## Open / to-confirm
 
-- [ ] Confirm head sequence `-v/4, +v/4, -v/3, +v/3, …` (divisor decreasing per pair, floor `p≥1`).
-- [ ] Number of sample points `T` for parametric shapes (use the Data tab's **Points** field? a fixed default?).
-- [ ] `n_rot` / `n_steps` for the generated frames (reuse the Data tab's Rots/Steps fields?).
+- [x] Confirm head sequence `-v/4, +v/4, -v/3, +v/3, …` (divisor decreasing per pair, floor `p≥1`).
+- [x] Number of sample points `T` for parametric shapes (use the Data tab's **Points** field? a fixed default?).
+- [x] `n_rot` / `n_steps` for the generated frames (reuse the Data tab's Rots/Steps fields?).
 
 ---
 
@@ -121,15 +134,16 @@ from mndv_data import create_nd_data, save_dataset_nd, build_frames
 FIXED = {'cube': (cube_5d, 5), 'table': (table_4d, 4)}
 PARAMETRIC = {'ball_shell': ball_shell, 'sphere_equators': sphere_equators,
               'filled_cube': filled_cube, 'filled_sphere': filled_sphere}
-SCALES = (0.6, 0.8, 0.9, 1.0)
+SCALES = (0.7, 0.8, 0.9, 1.0)
 ROT_SEED = 12345  # shared across heads -> identical projection frames
 
 def rotate_in_plane(pts, theta, i=0, j=1): ...        # R_(i,j)(theta) @ pts.T
 
 def build_example(pts_base, n_heads, scales=SCALES, theta_deg=10.0):
-    # layers: points = vstack(s_l * pts_base); charge r = ||point||
-    # field v = rotate_in_plane(point, 10deg) - point
-    # head h: pair=h//2; p=max(4-pair,1); sign=-1 if h even else +1; field = sign*v/p
+    # layers: points = vstack(s_l * pts_base)
+    # field v = rotate_in_plane(points, 10deg) - points   (shared by all heads)
+    # head h: pair=h//2; p=max(4-pair,1); sign=-1 if h even else +1
+    #         points_h = points + sign*v/p ; field_h = v ; charge r = ||points_h||
     # -> create_nd_data(points_hsc, fields_hsc, charges_hs, labels)
 
 def generate_example_datasets(datasets_dir, n_dims, n_heads, n_rot, n_steps, force=False):
@@ -152,16 +166,37 @@ def generate_example_datasets(datasets_dir, n_dims, n_heads, n_rot, n_steps, for
 
 ## Steps
 
-- [ ] Confirm head sequence/divisor + `T` / `n_rot` / `n_steps` sources (Open section)
-- [ ] `build_frames`: add `rot_seed` param + per-head re-seed
-- [ ] `example_datasets.py`: registry, `rotate_in_plane`, `build_example`, `generate_example_datasets`
-- [ ] Wire **Generate Examples** button in `mndv.py`
-- [ ] Generate once; load a couple in the UI — verify:
-  - [ ] 4 scaled shells (layers) present
-  - [ ] rotation arrows tip ~10° around origin
-  - [ ] charge percentile filter operates on `r`
-  - [ ] **Multi-head: all heads show the identical projection** each frame (only field sign/scale differs)
-- [ ] Docs: `docs/data_format.md` (example layout), `docs/datasets.md` (generator usage), `CHANGELOG.md`
+- [x] Confirm head sequence/divisor + `T` / `n_rot` / `n_steps` sources
+- [x] `build_frames`: add `rot_seed` param + per-head re-seed (+ cache pre-warm)
+- [x] `example_datasets.py`: registry, `rotate_in_plane`, `head_offset`, `build_example_data`, `generate_example_datasets`
+- [x] Wire **Generate Examples** button in `mndv.py`
+- [x] CLI verification (points/field/charge/layers + identical projection)
+- [x] **Load a couple in the UI** — visual verify:
+  - [x] 4 scaled shells (layers) present
+  - [x] rotation arrows tip ~10° around origin
+  - [x] charge percentile filter operates on `r`
+  - [x] Multi-head: identical projection + identical field arrows each frame; only point positions are offset by ±v/p
+- [x] Docs: `docs/datasets.md` (generator usage), `CHANGELOG.md` (v3.7.13)
+
+## Bug fixed during testing
+- **Hang on `sphere_equators` save** (file created, then frozen). Root cause:
+  the `sample_idx` label is near-unique per point (hundreds of classes), and
+  `generate_all_colors` emitted one `_ovr_` array **per class**, each copied into
+  every projected frame → tens-of-GB frames pickle. Fixed with
+  `MAX_OVR_CLASSES = 32` cap in `mndv_data.py` (ovr only for low-cardinality
+  labels; `_ord` still emitted). `sphere_equators_4D_1H`: 11 GB → 494 MB.
+
+## Notes / caveats
+- `emit()` **skips existing dataset dirs** — stale/bloated dirs from a prior run
+  are NOT rebuilt. Delete them first to regenerate (or add `--force`, below).
+- Frame files scale with `points × frames × color_modes`; with default
+  Rots=10 × Steps=180 the larger shapes (filled_cube ~1.4 GB) are heavy. Lower
+  Rots/Steps/Points for lighter datasets.
+
+## Possible follow-ups
+- `--force` / overwrite option on the button (currently always skips existing).
+- Frame generation runs synchronously on the UI thread — for large Rots×Steps it
+  briefly freezes the UI; consider a worker thread if it becomes annoying.
 
 ## Files to change
 
@@ -172,3 +207,7 @@ def generate_example_datasets(datasets_dir, n_dims, n_heads, n_rot, n_steps, for
 | `mndv.py` | "Generate Examples" button + `_generate_examples()` |
 | `generate_datasets.py` | *(optional)* `--examples` CLI flag |
 | `docs/data_format.md`, `docs/datasets.md`, `CHANGELOG.md` | document the example family |
+
+
+### Review
+- Verified by author in the live UI (2026-12-09): examples generate and load correctly (e.g. sphere_equators_4D_1H). Open questions were already settled in "Resolved open items".

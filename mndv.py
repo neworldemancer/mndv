@@ -29,7 +29,7 @@ import traceback
 
 from mndv_utils import ThrottledSender, AutoFPSController
 from mndv_widgets import SliderWidget
-from mndv_zmq import ZMQHostThread, get_wsl_host_ip
+from mndv_zmq import ZMQHostThread, get_wsl_host_ip, to_wsl_path
 
 
 def load_config(config_path=None):
@@ -123,15 +123,33 @@ log = None
 from mndv_constants import (
     DEFAULT_PORT, DEFAULT_BACKGROUND,
     POINT_SIZE_SLIDER, FIELD_SCALE_SLIDER, FIELD_COLOR_SLIDER, FIELD_LINE_WIDTH_SLIDER,
+    PARALLAX_SLIDER,
     FRAME_INDEX_THROTTLE_MS, DEFAULT_N_POINTS,
     CHARGE_SLIDER_MIN, CHARGE_SLIDER_MAX, CHARGE_SLIDER_DIVISOR,
 )
 
 N_POINTS = DEFAULT_N_POINTS
 
-SCRIPT_PATH = pl.Path(__file__).parent.resolve()
-SCRIPT_PATH = "".join([v if i>0 else v.lower() for i,v in enumerate(str(SCRIPT_PATH).replace("\\", "/").split(":"))])
-WSL_SCRIPT_PATH = "/mnt/" + SCRIPT_PATH  # "/mnt/d/development/Transformer_MSU_scripts"
+SCRIPT_DIR = pl.Path(__file__).parent.resolve()
+LOG_DIR = SCRIPT_DIR / "logs"
+
+
+def _child_output(name):
+    """Open logs/<name>.out for a child's stdout+stderr (keeps the host terminal quiet).
+
+    Catches what the child's own logger can't: native warnings, crashes, starter errors.
+    The caller closes its handle right after Popen (the child keeps its own copy).
+    """
+    LOG_DIR.mkdir(exist_ok=True)
+    return open(LOG_DIR / f"{name}.out", 'w', encoding='utf-8', errors='replace')
+
+
+def _read_child_output(proc, tail=4000):
+    """Last part of a child's .out file (see _child_output)."""
+    try:
+        return pl.Path(proc.out_path).read_text(encoding='utf-8', errors='replace')[-tail:]
+    except Exception as e:
+        return f"<no output: {e}>"
 
 # Datasets directory (relative to script)
 DATASETS_DIR = pl.Path(__file__).parent / 'datasets'
@@ -194,21 +212,24 @@ class BatchChoiceDialog(QDialog):
 class DatasetDialog(QDialog):
     """Modal dialog for dataset frame selection/generation."""
 
-    def __init__(self, ds_dir, frames_info, parent=None):
+    def __init__(self, ds_dir, frames_info, n_heads=1, parent=None):
         """Initialize dialog.
 
         Args:
             ds_dir: Path to dataset directory
             frames_info: Dict of frames_id -> {n_rot, n_steps, n_heads}
+            n_heads: Number of heads in the dataset (stereo offered only for 1)
             parent: Parent widget
         """
         super().__init__(parent)
         self.ds_dir = ds_dir
         self.frames_info = frames_info
+        self.n_heads = n_heads
         self.selected_frames_id = None
         self.selected_n_rot = None
         self.selected_n_steps = None
         self.generate_new = False
+        self.stereo = False
 
         self.setWindowTitle("Select Frame Configuration")
         self.setMinimumWidth(400)
@@ -276,6 +297,13 @@ class DatasetDialog(QDialog):
 
         layout.addWidget(gen_group)
 
+        # Stereo option — only meaningful for a single-head dataset.
+        self.stereo_checkbox = QCheckBox("Load as stereo (1→2 heads, depth parallax)")
+        self.stereo_checkbox.setEnabled(self.n_heads == 1)
+        if self.n_heads != 1:
+            self.stereo_checkbox.setToolTip("Stereo is available only for single-head datasets")
+        layout.addWidget(self.stereo_checkbox)
+
         # Cancel button
         cancel_btn = QPushButton("Cancel")
         cancel_btn.clicked.connect(self.reject)
@@ -301,6 +329,7 @@ class DatasetDialog(QDialog):
         self.selected_n_rot = info['n_rot']
         self.selected_n_steps = info['n_steps']
         self.generate_new = False
+        self.stereo = self.stereo_checkbox.isChecked()
         self.accept()
 
     def _on_generate(self):
@@ -318,18 +347,19 @@ class DatasetDialog(QDialog):
             self.selected_frames_id = nd_data.get_next_frames_id(self.frames_info)
             self.generate_new = True
 
+        self.stereo = self.stereo_checkbox.isChecked()
         self.accept()
 
     def get_result(self):
         """Get dialog result.
 
         Returns:
-            Tuple of (frames_id, n_rot, n_steps, generate_new)
+            Tuple of (frames_id, n_rot, n_steps, generate_new, stereo)
             or None if cancelled
         """
         if self.result() == QDialog.DialogCode.Accepted:
             return (self.selected_frames_id, self.selected_n_rot,
-                    self.selected_n_steps, self.generate_new)
+                    self.selected_n_steps, self.generate_new, self.stereo)
         return None
 
 
@@ -602,14 +632,18 @@ class MainWindow(QMainWindow):
         self.initial_width = 100  # some dummy size, should be never used
         self.initial_height = 100
 
-        # WSL processes
+        # Render-head processes (WSL on Windows, native on macOS/Linux)
         self.wsl_processes = []
-        try:
-            self.wsl_host_ip = get_wsl_host_ip()
-            log.info(f" Detected WSL host IP: {self.wsl_host_ip}")
-        except RuntimeError as e:
-            log.info(f" Error detecting WSL host IP. Assuming mac/linux localhost.")
-            self.wsl_host_ip = None
+        self.wsl_host_ip = None
+        self.wsl_script_dir = None
+        if sys.platform == 'win32':
+            self.wsl_script_dir = to_wsl_path(SCRIPT_DIR)
+            log.info(f" WSL script dir: {self.wsl_script_dir}")
+            try:
+                self.wsl_host_ip = get_wsl_host_ip()
+                log.info(f" Detected WSL host IP: {self.wsl_host_ip}")
+            except RuntimeError:
+                log.info(" No WSL adapter IP found; WSL heads will use localhost (mirrored networking).")
 
         # Data
         self.xyzsc_list = []
@@ -663,6 +697,13 @@ class MainWindow(QMainWindow):
         self.grid_layout.setSpacing(2)
         self.grid_widget.setLayout(self.grid_layout)
         self.viewports = []
+
+        # Stereo parallax: a 1-head dataset can be shown as 2 viewports.
+        # head_source[client_idx] = data-head that client renders (stereo: both 0).
+        # head_eye[client_idx]    = stereo eye (-1 left / +1 right / 0 normal).
+        self.head_source = []
+        self.head_eye = []
+        self.stereo_mode = False
         # Maximize-on-double-click state (item 5 of UX polish)
         self._maximized_head = None        # client_id of currently maximized head, or None
         self._maximized_orig_pos = None    # (row, col, rspan, cspan) before maximize
@@ -705,10 +746,13 @@ class MainWindow(QMainWindow):
                 continue
             log.info(f" Spawning display client: {client_name} -> {script_path.name}")
             try:
+                out = _child_output(f"display_{client_name}")
                 proc = subprocess.Popen(
                     [sys.executable, str(script_path), '--port', str(self.port), '--name', client_name],
-                    cwd=str(script_dir)
+                    cwd=str(script_dir), stdout=out, stderr=subprocess.STDOUT,
                 )
+                out.close()
+                proc.out_path = out.name
                 self.display_processes.append((client_name, proc))
             except Exception as e:
                 log.warning(f" Failed to spawn {client_name}: {e}")
@@ -830,28 +874,33 @@ class MainWindow(QMainWindow):
             self.initial_height = vp.render_height
 
         for i in range(old_count, num_heads):
-            # Use localhost if WSL host IP detection failed (mac/linux)
-            host_ip = self.wsl_host_ip or "localhost"
-            cmd = [
-                "wsl",
-                "bash",
-                f"{WSL_SCRIPT_PATH}/mndv_cli_starter.sh",
-                str(i), str(self.initial_width), str(self.initial_height),
-                host_ip, str(self.port),
-            ]
+            if sys.platform == 'win32':
+                # Open3D offscreen rendering needs Linux: run the head in WSL
+                cmd = [
+                    "wsl", "bash", f"{self.wsl_script_dir}/mndv_cli_starter.sh",
+                    str(i), str(self.initial_width), str(self.initial_height),
+                    self.wsl_host_ip or "localhost", str(self.port),
+                ]
+                popen_kw = dict(creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+            else:
+                # macOS / Linux: run the head natively in the host's Python env
+                cmd = [
+                    sys.executable, str(SCRIPT_DIR / "mndv_cli.py"),
+                    "--id", str(i), "--width", str(self.initial_width),
+                    "--height", str(self.initial_height),
+                    "--host", "127.0.0.1", "--port", str(self.port),
+                ]
+                popen_kw = dict(cwd=str(SCRIPT_DIR), start_new_session=True)
             log.info(f" Starting client {i}: {' '.join(cmd)}")
 
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
-            )
+            out = _child_output(f"client_{i}")  # stdout+stderr -> logs/client_{i}.out
+            proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, **popen_kw)
+            out.close()
+            proc.out_path = out.name
             self.wsl_processes.append(proc)
             time.sleep(0.5)  # Stagger startups
             if proc.poll() is not None:
-                output, _ = proc.communicate(timeout=30)
-                log.info(f" Client {i} failed to start. Output:\n{output.decode()}")
+                log.error(f" Client {i} failed to start (exit {proc.returncode}). Output:\n{_read_child_output(proc)}")
 
         log.info(f" Now have {len(self.wsl_processes)} clients, {len(self.viewports)} viewports")
         
@@ -1011,8 +1060,9 @@ class MainWindow(QMainWindow):
         # Rendering settings
         self.zmq_thread.send_command(client_id, self._build_rendering_cmd())
 
-        # Point mask (per-head)
-        self.zmq_thread.send_command(client_id, self._build_point_mask_cmd(client_id))
+        # Point mask (per data-head; stereo views both use head 0)
+        self.zmq_thread.send_command(
+            client_id, self._build_point_mask_cmd(self._data_head(client_id)))
 
         # Point modifier mode
         self.zmq_thread.send_command(client_id, {
@@ -1024,6 +1074,14 @@ class MainWindow(QMainWindow):
         self.zmq_thread.send_command(client_id, {
             'cmd': 'SET_FIELD_MODIFIER',
             'mode': self.field_modifier_combo.currentText()
+        })
+
+        # Stereo parallax: this client's eye, and the shared scale.
+        eye = self.head_eye[client_id] if client_id < len(self.head_eye) else 0
+        self.zmq_thread.send_command(client_id, {'cmd': 'SET_PARALLAX_EYE', 'eye': eye})
+        self.zmq_thread.send_command(client_id, {
+            'cmd': 'SET_PARALLAX',
+            'scale': self.parallax_widget.get_send_value()
         })
 
     def _build_rendering_cmd(self):
@@ -1157,6 +1215,16 @@ class MainWindow(QMainWindow):
         hi = np.quantile(ref, self._charge_q_hi)
         return (ref >= lo) & (ref <= hi)
 
+    def _data_head(self, client_idx):
+        """Data-head index a display client renders.
+
+        Normally client i renders data head i; in stereo mode both views render
+        data head 0 (see ``head_source``).
+        """
+        if 0 <= client_idx < len(self.head_source):
+            return self.head_source[client_idx]
+        return client_idx
+
     def _compute_point_mask(self, head_idx):
         """Compute int32 index array of visible points for head_idx, or None if all visible."""
         label_visible = self._compute_label_visible_mask()
@@ -1187,9 +1255,9 @@ class MainWindow(QMainWindow):
         if self.loaded_data is None:
             self._broadcast_to_renderers({'cmd': 'SET_POINT_MASK', 'indices': None})
             return
-        n_heads = self.loaded_data.get('n_heads', 0)
-        for head_idx in range(n_heads):
-            self.zmq_thread.send_command(head_idx, self._build_point_mask_cmd(head_idx))
+        for client_idx in range(self.num_clients):
+            self.zmq_thread.send_command(
+                client_idx, self._build_point_mask_cmd(self._data_head(client_idx)))
 
     # --- charge percentile helpers ---
 
@@ -1408,6 +1476,12 @@ class MainWindow(QMainWindow):
         self.field_line_width_widget.value_changed.connect(self._on_field_line_width_changed)
         field_layout.addWidget(self.field_line_width_widget)
 
+        # Stereo parallax — enabled only when a 1-head dataset is loaded as 2 views.
+        self.parallax_widget = SliderWidget(PARALLAX_SLIDER)
+        self.parallax_widget.value_changed.connect(self._on_parallax_changed)
+        self.parallax_widget.setEnabled(False)
+        field_layout.addWidget(self.parallax_widget)
+
         tab1_layout.addWidget(field_group)
 
         # Animation Controls
@@ -1618,6 +1692,12 @@ class MainWindow(QMainWindow):
         test_btn = QPushButton("Test (Save + Load)")
         test_btn.clicked.connect(self._generate_test_data)
         actions_layout.addWidget(test_btn)
+
+        # Generate Examples button — builds the canonical datatour example
+        # datasets for the current Dims x Heads (layers / rotation field / charge).
+        gen_examples_btn = QPushButton("Generate Examples")
+        gen_examples_btn.clicked.connect(self._generate_examples)
+        actions_layout.addWidget(gen_examples_btn)
 
         # Save/Load buttons
         io_layout = QHBoxLayout()
@@ -1841,6 +1921,11 @@ class MainWindow(QMainWindow):
         self._broadcast_to_renderers({'cmd': 'SET_FIELD_COLOR', 'gray': send_value})
         self._render_all()
 
+    def _on_parallax_changed(self, send_value):
+        """Handle stereo parallax slider change. Broadcast shared scale to renderers."""
+        self._broadcast_to_renderers({'cmd': 'SET_PARALLAX', 'scale': send_value})
+        self._render_all()
+
     def _on_field_line_width_changed(self, send_value):
         """Handle line width slider change. Receives send_value from SliderWidget."""
         # Apply perspective factor (lines appear thinner in orthographic mode)
@@ -1990,6 +2075,37 @@ class MainWindow(QMainWindow):
         # Load the saved dataset
         self._load_dataset(ds_dir)
 
+    def _generate_examples(self):
+        """Generate the canonical datatour example datasets for current Dims x Heads.
+
+        Builds one dataset per shape under datasets/<name>_<N>D_<H>H/ — each with
+        4 scaled layers, a ~10deg rotation field, and a distance charge. Fixed-dim
+        shapes (cube 5D, table 4D) are always built; parametric shapes use the
+        Dims field. Existing datasets are skipped. Frames are pre-built with a
+        shared rotation seed so all heads share the same projection.
+        """
+        import example_datasets
+
+        n_dims = int(self.dims_input.text() or "10")
+        n_heads = int(self.heads_input.text() or "1")
+        n_points = int(self.points_input.text() or "1000")
+        n_rot = int(self.n_rot_input.text() or "10")
+        n_steps = int(self.n_steps_input.text() or "180")
+
+        if n_heads < 1:
+            log.info(" Need at least 1 head to generate examples")
+            return
+
+        DATASETS_DIR.mkdir(parents=True, exist_ok=True)
+        log.info(f" Generating example datasets: {n_dims}D x {n_heads}H "
+                 f"(frames {n_rot}x{n_steps}) — this may take a while...")
+        created = example_datasets.generate_example_datasets(
+            DATASETS_DIR, n_dims, n_heads,
+            n_rot=n_rot, n_steps=n_steps, n_points=n_points,
+            force=False, log_fn=lambda m: log.info(m),
+        )
+        log.info(f" Done — {len(created)} example datasets created")
+
     def _on_save_data(self):
         """Create new dataset with Nd point cloud data.
 
@@ -2095,16 +2211,29 @@ class MainWindow(QMainWindow):
             self._send_point_mask()  # Send null mask to clear any previous mask on clients
 
         # Load frames_info and show selection dialog (even if no frames yet)
-        dialog = DatasetDialog(ds_dir, self.frames_info, self)
+        dialog = DatasetDialog(ds_dir, self.frames_info, n_heads=num_heads, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
-            return  # User cancelled
+            log.info(" Frame configuration dialog cancelled - nothing loaded")
+            return
 
         result = dialog.get_result()
         if result is None:
             return
 
-        frames_id, n_rot, n_steps, generate_new = result
+        frames_id, n_rot, n_steps, generate_new, stereo = result
         self.current_frames_id = frames_id
+
+        # Stereo: a 1-head dataset shown as 2 viewports (eyes -1/+1), both bound
+        # to data-head 0. Otherwise one client per data head, no parallax.
+        self.stereo_mode = bool(stereo) and num_heads == 1
+        if self.stereo_mode:
+            self.head_source = [0, 0]
+            self.head_eye = [-1, +1]
+        else:
+            self.head_source = list(range(num_heads))
+            self.head_eye = [0] * num_heads
+        display_heads = len(self.head_source)
+        self.parallax_widget.setEnabled(self.stereo_mode)
 
         # Update UI with selected params
         self.n_rot_input.setText(str(n_rot))
@@ -2148,8 +2277,8 @@ class MainWindow(QMainWindow):
             self.color_mode_combo.setCurrentText(current_color)
         self.color_mode_combo.blockSignals(False)
 
-        # Rebuild clients/viewports if count changed
-        self._rebuild_clients(num_heads)
+        # Rebuild clients/viewports if count changed (stereo = 2 views for 1 head)
+        self._rebuild_clients(display_heads)
 
         # Build frames if needed, or set up UI for existing frames
         if generate_new:
@@ -2161,10 +2290,10 @@ class MainWindow(QMainWindow):
             self.array_slider.setRange(0, num_frames - 1)
             self.array_slider.setValue(0)
 
-        # Wait for clients to connect
-        expected_clients = num_heads + len(self.display_processes)
+        # Wait for clients to connect (renderers = display heads, stereo => 2)
+        expected_clients = display_heads + len(self.display_processes)
         if self.zmq_thread._client_count < expected_clients:
-            log.info(f" Waiting for {expected_clients} clients to connect ({num_heads} renderers + {len(self.display_processes)} displays)...")
+            log.info(f" Waiting for {expected_clients} clients to connect ({display_heads} renderers + {len(self.display_processes)} displays)...")
             for i in range(6000):  # Wait up to 10 minutes
                 QApplication.processEvents()
                 time.sleep(0.1)
@@ -2219,17 +2348,17 @@ class MainWindow(QMainWindow):
             log.warning(" No frames_id set, cannot load frames")
             return
 
-        num_heads = self.loaded_data['n_heads']
         norm_mode = self.norm_mode_combo.currentText()
         frames_id = self.current_frames_id
 
-        log.info(f" Loading frames #{frames_id} norm={norm_mode} for {num_heads} heads")
+        log.info(f" Loading frames #{frames_id} norm={norm_mode} for {self.num_clients} views")
 
-        # Get relative path from script directory to frame files
+        # Get relative path from script directory to frame files. Each display
+        # client loads its data-head's frames (stereo: both clients -> head 0).
         script_dir = pl.Path(__file__).parent
-        for head_idx in range(num_heads):
+        for client_idx in range(self.num_clients):
             frame_path = nd_data.get_frame_filepath(
-                self.current_ds_dir, frames_id, head_idx, norm_mode
+                self.current_ds_dir, frames_id, self._data_head(client_idx), norm_mode
             )
             # Convert to path relative to script directory
             try:
@@ -2238,7 +2367,7 @@ class MainWindow(QMainWindow):
                 # Path is not under script_dir, use absolute
                 relative_path = frame_path
 
-            self.zmq_thread.send_command(head_idx, {
+            self.zmq_thread.send_command(client_idx, {
                 'cmd': 'LOAD_FRAMES_FILE',
                 'path': str(relative_path)
             })
@@ -2280,8 +2409,7 @@ class MainWindow(QMainWindow):
 
         for i, proc in enumerate(self.wsl_processes):
             if proc.poll() is not None:
-                output, _ = proc.communicate(timeout=30)
-                log.info(f" Client {i} output:\n{output.decode()}")
+                log.info(f" Client {i} had exited (code {proc.returncode}). Output:\n{_read_child_output(proc)}")
 
         # Stop ZMQ (sends QUIT to clients)
         self.zmq_thread.stop()
@@ -2306,6 +2434,8 @@ def main():
     global log
     try:
         log = setup_logger()
+        # Uncaught exceptions (incl. in Qt slots) go to host.log instead of only the terminal
+        sys.excepthook = lambda *ei: log.critical("Uncaught exception", exc_info=ei)
 
         parser = argparse.ArgumentParser(description='NDV Display Host')
         parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='ZMQ port')

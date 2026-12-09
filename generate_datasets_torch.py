@@ -1,10 +1,10 @@
 """PyTorch model training and inference for dataset generation.
 
 This script is called separately from generate_datasets.py to run in an
-environment with PyTorch installed (mursvis_3.14).
+environment with PyTorch installed: envs/torch (uv project, own .venv).
 
 Usage:
-    python generate_datasets_torch.py <input_pickle> <output_pickle>
+    uv run --project envs/torch python generate_datasets_torch.py <input_pickle> <output_pickle>
 
 Input pickle contains:
     - X: Training data (n_samples, n_features)
@@ -322,7 +322,12 @@ def main():
     with open(input_path, 'rb') as f:
         data = pickle.load(f)
 
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    if torch.cuda.is_available():
+        device = torch.device('cuda')
+    elif torch.backends.mps.is_available():
+        device = torch.device('mps')  # Apple Silicon
+    else:
+        device = torch.device('cpu')
     log(f"Using device: {device}")
 
     model_type = data['model_cfg']['type']

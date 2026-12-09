@@ -51,7 +51,9 @@
       "Bash(\"C:/Users/newor/miniforge3/envs/mursvis_3.12/python.exe\" -m py_compile mndv.py)",
       "Bash(\"C:/Users/newor/miniforge3/envs/mursvis_3.12/python.exe\":*)",
       "Bash(C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe generate_datasets.py --help)",
-      "Bash(C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe *)"
+      "Bash(C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe *)",
+      "Bash(rm -f temp_eq_test.pkl)",
+      "Bash(ls -la temp_eq_test.pkl)"
     ]
   },
   "outputStyle": "default"

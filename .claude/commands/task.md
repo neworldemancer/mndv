@@ -30,7 +30,7 @@ Use this when starting any non-trivial task (3+ steps or architectural decisions
 4. **EXPLAIN** — At each major step, one-line summary of what changed and why.
 
 5. **VERIFY** — Never mark complete without proof:
-   - Syntax: `C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe -m py_compile <file>`
+   - Syntax: `.venv/Scripts/python.exe -m py_compile <file>`
    - Import: `... -c "import <module>; print('OK')"`
    - Run: only if explicitly safe and auto-approved
 

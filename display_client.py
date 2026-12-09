@@ -62,12 +62,7 @@ def setup_logger(name="display"):
     fh = logging.FileHandler(log_file, mode='w', encoding='utf-8')
     fh.setLevel(logging.DEBUG)
     fh.setFormatter(logging.Formatter('%(asctime)s | %(levelname)s | %(message)s'))
-    logger.addHandler(fh)
-
-    ch = logging.StreamHandler()
-    ch.setLevel(logging.INFO)
-    ch.setFormatter(logging.Formatter('%(asctime)s | %(message)s', datefmt='%H:%M:%S'))
-    logger.addHandler(ch)
+    logger.addHandler(fh)  # file only; the host captures raw stdout/stderr in logs/display_<name>.out
     return logger
 
 

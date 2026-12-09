@@ -80,6 +80,12 @@ class Open3DRenderClient:
         self._next_layer_map: Optional[np.ndarray] = None  # per-point index of its layer-(l+1) counterpart; last layer maps to self
         self._next_seq_map: Optional[np.ndarray] = None  # per-point index of its seq-(s+1) counterpart; last seq pos maps to self
 
+        # Stereo parallax (1-head shown as 2 views). Each view shifts projected x
+        # by depth: x' = x + eye * scale * (z - z0). eye=0 disables (normal view).
+        self.parallax_eye = 0       # -1 left / +1 right / 0 off
+        self.parallax_scale = 0.0   # slider value, [-0.1, +0.1]
+        self.parallax_z0 = 0.0      # convergence depth (fixed for now)
+
         # Field visualization
         self.show_field = False
         self.field_scale = 0.1  # Length scale of field lines
@@ -341,6 +347,12 @@ class Open3DRenderClient:
 
         if offset_xyz is not None:
             xyz = xyz - offset_xyz
+
+        # Stereo parallax: depth-dependent horizontal shift, opposite per eye.
+        # Applied to the base xyz so field arrows (built from cloud.points) follow.
+        if self.parallax_eye != 0 and self.parallax_scale != 0.0:
+            xyz = xyz.copy()
+            xyz[:, 0] = xyz[:, 0] + self.parallax_eye * self.parallax_scale * (xyz[:, 2] - self.parallax_z0)
 
         try:
             if self.cloud is not None:
@@ -731,6 +743,8 @@ class Open3DRenderClient:
         self._dispatcher.register('SET_COLOR_MODE', self._cmd_set_color_mode)
         self._dispatcher.register('SET_POINT_MODIFIER', self._cmd_set_point_modifier)
         self._dispatcher.register('SET_FIELD_MODIFIER', self._cmd_set_field_modifier)
+        self._dispatcher.register('SET_PARALLAX', self._cmd_set_parallax)
+        self._dispatcher.register('SET_PARALLAX_EYE', self._cmd_set_parallax_eye)
         self._dispatcher.register('SET_RENDERING', self._cmd_set_rendering)
         self._dispatcher.register('RESIZE', self._cmd_resize)
         self._dispatcher.register('RENDER', self._cmd_render)
@@ -893,6 +907,19 @@ class Open3DRenderClient:
         """Switch point modifier mode (e.g. 'none', 'sub_layer0')."""
         self.point_modifier_mode = request.get('mode', 'none')
         self.log.info(f"Point modifier mode set to: {self.point_modifier_mode}")
+        self._dirty.set_dirty('frame')
+        return {'ok': True}
+
+    def _cmd_set_parallax(self, request: Dict) -> Dict:
+        """Set the stereo parallax scale (slider value, shared across views)."""
+        self.parallax_scale = float(request.get('scale', 0.0))
+        self._dirty.set_dirty('frame')
+        return {'ok': True}
+
+    def _cmd_set_parallax_eye(self, request: Dict) -> Dict:
+        """Set this view's stereo eye: -1 left / +1 right / 0 off (normal)."""
+        self.parallax_eye = int(request.get('eye', 0))
+        self.log.info(f"Parallax eye set to: {self.parallax_eye}")
         self._dirty.set_dirty('frame')
         return {'ok': True}
 
@@ -1111,20 +1138,13 @@ def setup_logger(client_id):
     fh = logging.FileHandler(log_file, mode='w', encoding='utf-8')
     fh.setLevel(logging.DEBUG)
 
-    # Console handler
-    ch = logging.StreamHandler()
-    ch.setLevel(logging.DEBUG)
-
     # Format with more detail for debugging
     formatter = logging.Formatter(
         '%(asctime)s.%(msecs)03d [CLIENT-%(name)s] %(levelname)s: %(message)s',
         datefmt='%H:%M:%S'
     )
     fh.setFormatter(formatter)
-    ch.setFormatter(formatter)
-
-    logger.addHandler(fh)
-    logger.addHandler(ch)
+    logger.addHandler(fh)  # file only; the host captures raw stdout/stderr in logs/client_<id>.out
 
     # Log the actual path being used
     logger.info(f"Logging to: {log_file}")

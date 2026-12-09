@@ -50,7 +50,7 @@ Point cloud visualizer for n-dimensional scatter plot / vector field data using 
 with Open3D rendering — without explicit dimensionality reduction. Data is observed in native
 dimension through a set of (2+rest)-D projections via the `datatour` library.
 
-**Current Version:** v3.7.9 (Apr 2026) — see `CHANGELOG.md`
+**Current Version:** v3.7.15 (Dec 2026) — see `CHANGELOG.md`
 
 ---
 
@@ -59,17 +59,17 @@ dimension through a set of (2+rest)-D projections via the `datatour` library.
 - **Host**: Windows (PyQt6 UI + ZMQ server) — local commands are Windows commands
 - **Render clients**: WSL (Open3D offscreen rendering)
 - **Display clients**: Windows (PyQt6, sample inspection)
-- Python env: `mursvis_3.12` — see `docs/env_setup.md` for full setup
+- Install: `install.bat` (Windows + WSL) / `./install.sh` (macOS, Linux); launch: `mndv.bat` / `./mndv.sh`
+- Python envs (uv, from `pyproject.toml` + `uv.lock`): Windows host `.venv`, WSL render heads `.venv-wsl`
+  (same checkout) — see `docs/env_setup.md`
 
 **Running Python from Claude** — use `/run_py`.
-Key rule: use the direct `python.exe` path — never `conda activate`.
-Path from `user_conda_path.bat` (gitignored, machine-local):
-`{conda_root}\envs\mursvis_3.12\python.exe`
-On this machine: `C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe`
+Key rule: call the venv's `python.exe` directly — never activate anything.
+Windows host env: `.venv/Scripts/python.exe` (create with `install.bat` if missing).
 
-Auto-approved syntax check form:
+Syntax check form:
 ```bash
-C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe -m py_compile <file> && echo OK
+.venv/Scripts/python.exe -m py_compile <file> && echo OK
 ```
 
 ---
@@ -93,18 +93,21 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 
 | File | Status |
 |------|--------|
-| `tasks/todo_generate_examples.md` | **Open** — "Generate Examples" button: build canonical `datatour` example datasets (layers/rotation-field/charge) per Dims×Heads |
 | `tasks/todo_display_types_spec.md` | **Open (priority 1)** — spec the role + load contract per display client; routing v2 (kind-based) shipped in v3.7.9 |
 | `tasks/todo_text_h_coloring.md` | **In progress** — Head-coloring modes + layer/head sliders for text renderer |
 | `tasks/todo_timeseries_h_coloring.md` | **In progress** — Charge curve + head-activity strip + nav sliders for time-series renderer |
 | `tasks/todo_dataset_generation_run.md` | Open (priority 2) — run ds generation for all trained models |
-| `tasks/todo_field_modifiers.md` | Partially done (priority 3) — `sub_layer0` done; test dataset + visual verify pending |
+| `tasks/todo_extended_field_modifiers.md` | Partially done (priority 3) — `sub_layer0` done; test dataset + visual verify pending |
 | `tasks/todo_platforms_deployment.md` | Open (priority 4) — Mac test + pip packaging |
-| `tasks/todo_synth_dataset_viz.md` | Open — diagnostic plots for MuRS imports (scalar field, labels, sequence) |
 | `tasks/todo_selection_highlight_layer.md` | Open — second point-cloud layer for selected-point highlighting; cross-head + display↔renderer linking |
+| `tasks/todo_image_transfer_encoding.md` | Open — benchmark/switch rendered-image transfer encoding (hex → base64) |
 | `tasks/todo_text_underline_selected.md` | Open — underline selected token in text renderer (in addition to bold) |
 | `tasks/lessons.md` | Accumulated lessons from corrections |
 | `tasks/completed/` | Archived completed todos |
+| `tasks/completed/completed_20261209_stereo_parallax.md` | Done — 1-head dataset as 2-viewport stereo pair with depth-parallax slider (v3.7.14) |
+| `tasks/completed/completed_20261209_generate_examples.md` | Done — Generate Examples button, canonical datatour datasets per Dims×Heads (v3.7.13) |
+| `tasks/completed/completed_20261209_synth_dataset_viz.md` | Done (superseded) — MuRS import diagnostics covered by text/time-series display renderers |
+| `tasks/completed/completed_20261209_installation.md` | Done — one-script install per OS (uv), native heads on macOS/Linux, README install section (v3.7.15) |
 | `tasks/completed/completed_20260427_batch_splitting.md` | Done — slice MuRS imports into per-batch `bNNN/` dataset folders (v3.7.8) |
 | `tasks/completed/completed_20260426_ux_polish.md` | Done — slider dbl-click reset, log Field Scale, status bar, head hover, viewport maximize (v3.7.7) |
 | `tasks/completed/completed_20260426_charge_percentile_filter.md` | Done — per-head log-tail charge percentile range with `\|q\|` toggle (v3.7.6) |

@@ -6,6 +6,9 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.15 | 2026-12-09 | **One-script install per OS** — `install.bat` (Win host `.venv` + WSL `.venv-wsl`) / `install.sh` (macOS/Linux/WSL), uv-only (`pyproject.toml` + `uv.lock` with full deps), `mndv_check.py` self-check; render heads spawn natively on macOS/Linux |
+| v3.7.14 | 2026-06-12 | **Stereo parallax** — load a 1-head dataset as 2 viewports; depth-dependent horizontal shift `x' = x + eye·scale·(z−z0)` per eye, Display-tab `Parallax` slider (−0.1..+0.1). `DatasetDialog` stereo checkbox (1-head only); host display-vs-data head mapping; `SET_PARALLAX` / `SET_PARALLAX_EYE` |
+| v3.7.13 | 2026-06-11 | **Generate Examples** button + `example_datasets.py`: canonical `datatour` shapes as `<name>_<N>D_<H>H` datasets (4 scaled layers, ~10° rotation field, distance charge); `build_frames(rot_seed=...)` for identical per-head projections |
 | v3.7.12 | 2026-05-04 | Field modifier `force_max1` — per-head max-norm = 1 normalization; frame-invariant since `uvz` carries complementary depth |
 | v3.7.11 | 2026-05-04 | Time-series renderer: charge curve subplot + head-activity strip + layer/head sliders (mirrors text renderer); rank/charge helpers refactored into `BaseRenderer` |
 | v3.7.10 | 2026-05-01 | Text renderer: head-coloring modes (`top +q` / `top -q` / `top |q|`) and layer/head navigation sliders for click-then-scrub inspection |
@@ -21,6 +24,103 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 | v3.7    | 2026-02-02 | N-dimensional visualization via datatour |
 | v3.6.1  | 2026-01-21 | Dynamic heads, auto WSL IP, rendering options |
 | v3.6.0  | 2026-01-20 | ZMQ client-server architecture |
+
+---
+
+## [v3.7.15] - 2026-12-09
+
+### Added
+- **`install.bat`** (Windows): installs uv, builds the host env in `.venv`, then runs `install.sh` inside WSL
+  for the render-head env `.venv-wsl`. Detects a missing WSL distro and prints the `wsl --install` steps.
+- **`install.sh`** (macOS / Linux / WSL): installs uv, apt-installs missing OpenGL/EGL/Mesa (+ Qt xcb) libs,
+  `uv sync`, self-check.
+- **`mndv_check.py`**: `--host` (imports) / `--render` (Open3D offscreen render of a tiny cloud) self-check.
+- **`mndv.bat` / `mndv.sh`** launchers (`uv run python mndv.py`); `m.bat` / `m.sh` kept as aliases.
+  Legacy `user_conda_path.*` still honoured when no `.venv` exists.
+- `.python-version` (3.12); `.gitattributes` keeps `*.bat` CRLF.
+
+### Changed
+- `pyproject.toml`: full dependency list (adds pyyaml, datatour, matplotlib, scipy, scikit-learn, umap-learn,
+  pillow), `requires-python <3.13` (Open3D), `python-preference = "only-managed"` (conda Python broke PyQt6 DLLs),
+  readme name fixed (`readme.md`). `uv.lock` is now part of the repo.
+- WSL render heads use `.venv-wsl` (was `.venv`, which now belongs to Windows); `mndv_cli_starter.sh` runs
+  `.venv-wsl/bin/python` directly (no per-head `uv run`) and is WSL-only.
+- README: Installation section per OS, link to the Medium article; `docs/env_setup.md` rewritten with troubleshooting.
+
+- **Torch env for FCN/CNN dataset generation** is now a separate uv project `envs/torch/` (Python 3.14, own `.venv`,
+  CUDA 12.8 torch on Windows/Linux — RTX 50xx capable — PyPI/MPS on macOS), created on first use;
+  `generate_datasets.py` calls `uv run --project envs/torch`. `run_torch.bat` (conda `mursvis_3.14`, hardcoded path,
+  Windows-only) removed. `generate_datasets_torch.py` picks cuda → mps → cpu.
+
+### Fixed
+- macOS / Linux: head spawn always went through `wsl bash …` with the Windows-only `CREATE_NEW_PROCESS_GROUP`;
+  now heads run natively (`sys.executable mndv_cli.py --host 127.0.0.1`, `start_new_session`).
+- Linux: `get_wsl_host_ip()` raised `FileNotFoundError` (no `ipconfig`), uncaught in `ZMQHostThread`; now
+  Windows-only and raises `RuntimeError`. IPv4 line match is locale-tolerant.
+- Child processes no longer write to the host terminal: render heads / display clients log to file only, and the host
+  redirects each child's raw stdout+stderr to `logs/client_<id>.out` / `logs/display_<name>.out` (was an unread PIPE
+  that could block a chatty head). Uncaught host exceptions and a cancelled frame dialog are now logged to `host.log`.
+- WSL path of the repo comes from `wslpath` (`to_wsl_path`) instead of string munging (custom automount roots).
+
+## [v3.7.14] - 2026-06-12
+
+### Added
+- **Stereo parallax — view a single-head dataset as a 2-viewport stereo pair.**
+  - **Trigger:** `DatasetDialog` ("Select Frame Configuration") gains a
+    *Load as stereo (1→2 heads, depth parallax)* checkbox, enabled only when the
+    dataset has 1 head.
+  - **Two views:** when on, the host spawns 2 render clients/viewports both bound
+    to data-head 0, with eyes `-1` (left) / `+1` (right). Implemented via a
+    display-vs-data head mapping (`head_source` / `head_eye`) so frame routing and
+    per-head point masks resolve both views to head 0.
+  - **Parallax (client-side, live):** each view shifts the projected x by depth,
+    `x' = x + eye·scale·(z − z0)`, with `z` = projected depth and `z0 = 0`
+    (convergence at origin; parameterized for later exposure). Applied in
+    `mndv_cli.py :: set_points` before the field LineSet is built, so arrows stay
+    attached to their (shifted) base points.
+  - **Slider:** a `Parallax` `SliderWidget` on the Display tab (range −0.1..+0.1,
+    default 0, double-click resets), enabled only in stereo mode; broadcasts the
+    shared scale. New ZMQ commands `SET_PARALLAX {scale}` and
+    `SET_PARALLAX_EYE {eye}`; both synced to (re)connecting clients.
+- Example datasets reverted to **identical heads** (no per-head data offset); the
+  two stereo views are now a pure display-time effect.
+
+---
+
+## [v3.7.13] - 2026-06-11
+
+### Added
+- **"Generate Examples" button** (Data tab) + new module `example_datasets.py`.
+  Given the tab's **Dims (N)** and **Heads (H)** fields, it builds the canonical
+  shapes from `datatour.dtutils.examples` into datasets named
+  `datasets/<shape>_<N>D_<H>H/`. Each example carries:
+  - **Layers** — the shape scaled by `[0.7, 0.8, 0.9, 1.0]`, flattened in
+    `(layer, sample)` order with `layer_idx` / `sample_idx` labels.
+  - **Charge `r`** — Euclidean distance from origin, per point (first charge, so
+    the Filter tab's per-head charge percentile operates on it).
+  - **Field `v`** — the displacement rotating each point ~10° about the origin in
+    the (0, 1) plane.
+  - All heads carry identical data (no per-head transformation baked in); stereo
+    views are a display-time feature (1->2-head parallax).
+  - Fixed-dim shapes (`cube` 5D, `table` 4D) are always built; parametric shapes
+    (`ball_shell`, `sphere_equators`, `filled_cube`, `filled_sphere`) use N.
+    `sphere_equators` is capped at 5D (it enumerates ~n!/2 equator circles).
+    Existing dataset dirs are skipped.
+- **One-vs-rest color cap `MAX_OVR_CLASSES = 32`** (`mndv_data.py ::
+  generate_all_colors`) — `{label}_ovr_{class}` modes are now generated only for
+  low-cardinality labels. A near-unique per-point label (e.g. the example
+  datasets' `sample_idx` with hundreds of distinct values) previously emitted one
+  full `(n_samples, 3)` array per class, each copied into every projected frame —
+  exploding the frames pickle into tens of GB and hanging `save_frames`. The
+  single `{label}_ord` gradient mode is still emitted for any cardinality. Fixes
+  the "Generate Examples" hang on `sphere_equators` (494 MB instead of 11 GB).
+- **`build_frames(rot_seed=...)`** (`mndv_data.py`) — when set, re-seeds numpy to
+  a fixed value before each head's projection so **every head shares the identical
+  rotation sequence** (heads become frame-by-frame comparable; only the field
+  differs). The rotation-matrix cache is pre-warmed first so matrix *generation*
+  never consumes the global RNG asymmetrically across heads. Default `None` keeps
+  the original independent-per-head behavior. The example generator passes a
+  shared seed; verified that all heads produce byte-identical frame `xyz`.
 
 ---
 

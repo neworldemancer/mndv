@@ -1,0 +1,278 @@
+"""Generate canonical example datasets (datatour shapes) for mNDV Display.
+
+Wraps the base shapes from ``datatour.dtutils.examples`` (never edits the
+installed package) and extends each into a full mNDV dataset carrying:
+
+- **layers** — the shape scaled by ``[0.7, 0.8, 0.9, 1.0]``, flattened in
+  ``(layer, sample)`` order with ``layer_idx`` / ``sample_idx`` labels.
+- **field ``v``** — the displacement that rotates each point ~10° about the
+  origin in the (0, 1) plane.
+- **charge ``r``** — Euclidean distance from origin, per point.
+
+All heads carry identical data (no per-head transformation is baked in). Two
+stereo views from a single head are produced at display time by the
+1->2-head parallax feature. Heads share the **same projection frames** (enforced
+via ``build_frames(rot_seed=...)``).
+
+Naming: ``datasets/<example_name>_<N>D_<H>H/``.
+
+- Fixed-dim shapes (``cube`` at 3D/4D/5D, ``table`` at 4D) are always generated
+  at their native dimension, regardless of the requested N.
+- Parametric shapes are generated at the requested N. ``sphere_equators`` grows
+  factorially with dimension, so it is capped (see ``PARAM_MAX_DIM``).
+- ``mnist`` / ``mnist_px`` are real labeled datasets (~5k points, single layer,
+  per-point ``digit`` class label; no torch — ``sklearn.fetch_openml`` download):
+  ``mnist`` is MNIST downscaled to 8x8 then UMAP'd to 8D; ``mnist_px`` is MNIST
+  downscaled to 4x4 used directly as raw 16D pixel vectors (no projection). Both
+  are skipped on any download/UMAP error so they never block the geometric
+  generators.
+"""
+
+import shutil
+from pathlib import Path
+
+import numpy as np
+from datatour.dtutils.examples import (
+    cube, table_4d, ball_shell, sphere_equators, filled_cube, filled_sphere,
+)
+
+from mndv_data import create_nd_data, save_dataset_nd, build_frames
+
+# --- tunables ---------------------------------------------------------------
+SCALES = (0.7, 0.8, 0.9, 1.0)   # per-layer scale of the whole shape
+THETA_DEG = 10.0                # field = rotate each point by this angle
+ROT_SEED = 12345                # shared across heads -> identical projections
+POINT_SEED = 7                  # determinism for random shape generators
+
+# MNIST example: real labeled dataset, downscaled + UMAP'd (fixed config).
+MNIST_IMG = 8                   # downscaled pixel grid (img x img) for the UMAP variant
+MNIST_DIM = 8                   # UMAP target dimension
+MNIST_RAW_IMG = 4               # grid for the raw pixel-space variant (-> img**2 D)
+MNIST_N_POINTS = 5000           # subset size for visualization
+
+# Fixed-dim shapes: (name, builder taking no args, native dimension). Always
+# created at their native dim regardless of the requested N. The cube is emitted
+# at 3D/4D/5D so the family spans low to native dimension. ``cube`` returns
+# vertices in {0, 1}; shift by -0.5 to center them on the origin so the rotation
+# field and charge (distance-from-origin) are symmetric.
+FIXED_SHAPES = [
+    ('cube',  lambda: cube(3) - 0.5, 3),
+    ('cube',  lambda: cube(4) - 0.5, 4),
+    ('cube',  lambda: cube(5) - 0.5, 5),
+    ('table', table_4d,              4),
+]
+
+def _sphere_equators_dedup(n_dim):
+    """sphere_equators stamps one (cos,sin)-in-2-axes circle into every axis
+    permutation (n!/2 of them), but permuting the N-2 zero axes yields identical
+    points — so ~99% are exact duplicates. Dedupe to the C(n_dim,2) distinct
+    coordinate-plane equators (e.g. 8D: ~1.2M -> ~1.6k points, no visual change).
+    """
+    return np.unique(sphere_equators(n_dim=n_dim), axis=0)
+
+
+# Parametric shapes: builder(n_dim, n_points). Created at the requested N.
+PARAM_SHAPES = {
+    'ball_shell':      lambda d, n: ball_shell(n_dim=d, n_points=n),
+    'sphere_equators': lambda d, n: _sphere_equators_dedup(d),  # ignores n
+    'filled_cube':     lambda d, n: filled_cube(n_dim=d, n_points=n),
+    'filled_sphere':   lambda d, n: filled_sphere(n_dim=d, n_points=n),
+}
+
+# sphere_equators iterates n!/2 axis permutations internally — cap so the
+# *enumeration* stays fast (9!/10! get slow); the deduped output is tiny.
+PARAM_MAX_DIM = {
+    'sphere_equators': 8,
+}
+
+
+def rotate_in_plane(pts, theta_rad, i=0, j=1):
+    """Return ``pts`` rotated by ``theta_rad`` in the (i, j) coordinate plane."""
+    out = pts.copy()
+    c, s = np.cos(theta_rad), np.sin(theta_rad)
+    out[:, i] = c * pts[:, i] - s * pts[:, j]
+    out[:, j] = s * pts[:, i] + c * pts[:, j]
+    return out
+
+
+def build_example_data(pts_base, n_heads, scales=SCALES, theta_deg=THETA_DEG,
+                       extra_labels=None):
+    """Build an nd-data dict for one example shape.
+
+    Args:
+        pts_base: (T, D) base shape points.
+        n_heads: number of heads (>= 1).
+        scales: per-layer scale factors applied to the whole shape.
+        theta_deg: rotation angle (degrees) defining the field.
+        extra_labels: optional dict of ``name -> (T,)`` per-sample int labels
+            (e.g. an MNIST digit class). Tiled across layers to match the
+            ``sample_idx`` ordering.
+
+    All heads carry the **same** points / field / charge — no per-head
+    transformation is baked into the data. (Two stereo views from a single head
+    are produced at display time by the 1->2-head parallax feature.)
+    """
+    pts_base = np.asarray(pts_base, dtype=np.float64)
+    T, D = pts_base.shape
+    L = len(scales)
+
+    # Layers: scaled copies of the shape, flattened (layer, sample).
+    points = np.vstack([s * pts_base for s in scales])          # (L*T, D)
+
+    # Field v: ~theta rotation displacement about origin in the (0, 1) plane.
+    theta = np.deg2rad(theta_deg)
+    v = rotate_in_plane(points, theta) - points                 # (L*T, D)
+
+    # Charge: distance from origin.
+    r = np.linalg.norm(points, axis=1)                          # (L*T,)
+
+    # Labels (MuRS flatten convention: layer outer, sample inner).
+    layer_idx = np.repeat(np.arange(L), T)
+    sample_idx = np.tile(np.arange(T), L)
+    labels = {
+        'layer_idx':  layer_idx.astype(int).tolist(),
+        'sample_idx': sample_idx.astype(int).tolist(),
+    }
+    for lname, lvals in (extra_labels or {}).items():
+        labels[lname] = np.tile(np.asarray(lvals), L).astype(int).tolist()
+
+    # All heads identical (per-head differentiation, if any, is a display feature).
+    points_hsc = [points for _ in range(n_heads)]
+    fields_hsc = [v for _ in range(n_heads)]
+    charges_hs = [{'r': r} for _ in range(n_heads)]
+
+    return create_nd_data(points_hsc=points_hsc, fields_hsc=fields_hsc,
+                          charges_hs=charges_hs, labels=labels)
+
+
+def load_mnist_pixels(img=MNIST_IMG, n_points=MNIST_N_POINTS, seed=POINT_SEED,
+                      log_fn=print):
+    """Download MNIST, subset to ``n_points``, and downscale to ``img x img``.
+
+    No torch: uses ``sklearn.datasets.fetch_openml`` (direct OpenML download,
+    cached after the first run) and Pillow for downscaling. Heavy/optional deps
+    are imported lazily so the geometric generators don't depend on them.
+
+    Returns:
+        (pixels (n_points, img*img) float64 in [0, 1], digit labels (n_points,) int).
+    """
+    from sklearn.datasets import fetch_openml
+    from PIL import Image
+
+    log_fn("  MNIST: downloading via fetch_openml (cached after first run)...")
+    mnist = fetch_openml('mnist_784', version=1, as_frame=False)
+    X = mnist.data.astype(np.float32)               # (70000, 784), 0..255
+    y = mnist.target.astype(int)                    # (70000,)
+
+    # Subset first so downscale (+ any later UMAP) stays fast and deterministic.
+    rng = np.random.default_rng(seed)
+    idx = rng.choice(len(X), size=n_points, replace=False)
+    X, y = X[idx], y[idx]
+
+    # Downscale 28x28 -> img x img with an anti-aliased box filter.
+    small = np.stack([
+        np.asarray(Image.fromarray(im.astype(np.uint8))
+                   .resize((img, img), Image.Resampling.BOX), dtype=np.float32)
+        for im in X.reshape(-1, 28, 28)
+    ]).reshape(n_points, -1).astype(np.float64) / 255.0   # (n_points, img*img)
+    return small, y
+
+
+def load_mnist_umap(n_points=MNIST_N_POINTS, n_dims=MNIST_DIM, img=MNIST_IMG,
+                    seed=POINT_SEED, log_fn=print):
+    """Load downscaled MNIST pixels (see ``load_mnist_pixels``) and UMAP to ``n_dims``.
+
+    Returns:
+        (points (n_points, n_dims) float64, digit labels (n_points,) int).
+    """
+    import umap
+
+    small, y = load_mnist_pixels(img=img, n_points=n_points, seed=seed, log_fn=log_fn)
+    log_fn(f"  MNIST: UMAP {small.shape} -> {n_dims}D (deterministic)...")
+    reducer = umap.UMAP(n_components=n_dims, random_state=seed)
+    emb = reducer.fit_transform(small).astype(np.float64)
+    return emb, y
+
+
+def generate_example_datasets(datasets_dir, n_dims, n_heads,
+                              n_rot=10, n_steps=180, n_points=1000,
+                              force=False, log_fn=print):
+    """Generate the full family of example datasets for ``n_dims`` x ``n_heads``.
+
+    Fixed-dim shapes are always built (at their native dim); parametric shapes
+    are built at ``n_dims``. Existing dataset dirs are skipped unless ``force``.
+
+    Returns:
+        list[str] of dataset names created this call.
+    """
+    datasets_dir = Path(datasets_dir)
+    datasets_dir.mkdir(parents=True, exist_ok=True)
+    created = []
+
+    def emit(name, pts, dim, extra_labels=None, scales=SCALES):
+        ds_name = f"{name}_{dim}D_{n_heads}H"
+        if len(pts) == 0:
+            # Some random shells (e.g. ball_shell/filled_sphere) yield no points
+            # in high dimensions — skip rather than crash on empty percentiles.
+            log_fn(f"  Skipping {ds_name}: shape produced 0 points at {dim}D")
+            return
+        ds_dir = datasets_dir / ds_name
+        if ds_dir.exists():
+            if force:
+                log_fn(f"  --force: removing existing {ds_name}")
+                shutil.rmtree(ds_dir)
+            else:
+                log_fn(f"  Skipping existing: {ds_name}")
+                return
+        ds_dir.mkdir(parents=True)
+        data = build_example_data(pts, n_heads, scales=scales,
+                                  extra_labels=extra_labels)
+        save_dataset_nd(ds_dir, data)
+        build_frames(ds_dir, data, n_rot, n_steps, frames_id=1,
+                     force=force, log_fn=log_fn, rot_seed=ROT_SEED)
+        created.append(ds_name)
+        log_fn(f"  Created {ds_name}: {data['n_samples']} pts, "
+               f"{n_heads} heads, {dim}D")
+
+    # Fixed-dim shapes — always.
+    for name, builder, dim in FIXED_SHAPES:
+        np.random.seed(POINT_SEED)
+        emit(name, builder(), dim)
+
+    # Parametric shapes — at the requested dimension.
+    for name, builder in PARAM_SHAPES.items():
+        max_dim = PARAM_MAX_DIM.get(name)
+        if max_dim is not None and n_dims > max_dim:
+            log_fn(f"  Skipping {name} at {n_dims}D (capped at {max_dim}D)")
+            continue
+        np.random.seed(POINT_SEED)
+        emit(name, builder(n_dims, n_points), n_dims)
+
+    # MNIST embedding (real labeled dataset) — fixed 8D, single layer, ~5k pts.
+    # Pre-check existence so the expensive download + UMAP is skipped on reruns.
+    mnist_name = f"mnist_{MNIST_DIM}D_{n_heads}H"
+    if (datasets_dir / mnist_name).exists() and not force:
+        log_fn(f"  Skipping existing: {mnist_name}")
+    else:
+        try:
+            pts, digits = load_mnist_umap(log_fn=log_fn)
+            emit('mnist', pts, MNIST_DIM,
+                 extra_labels={'digit': digits}, scales=(1.0,))
+        except Exception as e:
+            log_fn(f"  Skipping mnist: {e!r}")
+
+    # MNIST raw pixel space (no projection) — 4x4 downscale used directly as 16D.
+    mnist_px_dim = MNIST_RAW_IMG ** 2
+    mnist_px_name = f"mnist_px_{mnist_px_dim}D_{n_heads}H"
+    if (datasets_dir / mnist_px_name).exists() and not force:
+        log_fn(f"  Skipping existing: {mnist_px_name}")
+    else:
+        try:
+            pts, digits = load_mnist_pixels(img=MNIST_RAW_IMG, log_fn=log_fn)
+            emit('mnist_px', pts, mnist_px_dim,
+                 extra_labels={'digit': digits}, scales=(1.0,))
+        except Exception as e:
+            log_fn(f"  Skipping mnist_px: {e!r}")
+
+    log_fn(f"Generated {len(created)} example datasets: {created}")
+    return created

@@ -23,6 +23,8 @@
 | `SET_FIELD_SCALE` | `scale` (float) | Set field vector line length |
 | `SET_FIELD_COLOR` | `color` (float 0-1, grayscale) | Set field vector line color |
 | `SET_FIELD_LINE_WIDTH` | `width` (float) | Set field vector line width |
+| `SET_PARALLAX` | `scale` (float, ~[-0.1, +0.1]) | Stereo parallax scale (shared by both views). Shifts projected x by depth: `x' = x + eye·scale·(z − z0)`, `z0 = 0` |
+| `SET_PARALLAX_EYE` | `eye` (int: `-1` \| `+1` \| `0`) | Set this view's stereo eye (left/right/off). Host sends `-1`/`+1` to the two views of a 1-head dataset loaded as stereo; `0` = normal (no parallax) |
 | `SET_RENDERING` | `msaa`, `aa`, `ao`, `shadows`, `post` | Configure rendering quality options |
 | `QUERY_POINT` | `x`, `y` (int, pixel coords) | Query point index at location via ID map |
 | `RESIZE` | `width`, `height` (int) | Resize render buffer |

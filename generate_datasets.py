@@ -112,6 +112,7 @@ except ImportError:
     HAS_UMAP = False
     print("Warning: umap-learn not installed, UMAP models will be skipped")
 
+import shutil
 import subprocess
 
 
@@ -230,14 +231,15 @@ class UMAPProjector:
 # PyTorch Model Runner (via external script)
 # =============================================================================
 
-# Get script directory for locating run_torch.bat
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+TORCH_ENV_DIR = os.path.join(SCRIPT_DIR, 'envs', 'torch')  # isolated uv env for generate_datasets_torch.py
 
 
 def run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size=28):
     """Run PyTorch model training/inference via external script.
 
-    Calls run_torch.bat which runs generate_datasets_torch.py in mursvis_3.14 env.
+    Runs generate_datasets_torch.py in the isolated torch env (envs/torch, created by
+    uv on first use) via `uv run --project envs/torch`.
 
     Args:
         X: Training data (n_samples, n_features)
@@ -276,18 +278,19 @@ def run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size
     with open(input_path, 'wb') as f:
         pickle.dump(input_data, f)
 
-    # Run torch script via batch file
-    batch_path = os.path.join(SCRIPT_DIR, 'run_torch.bat')
-    log(f"Running torch model via {batch_path}")
+    # Run torch script in its own env (envs/torch/.venv), synced by uv on demand
+    uv = shutil.which('uv')
+    if uv is None:
+        raise RuntimeError("uv not found on PATH (needed for the torch env) - run the installer first")
+    cmd = [uv, 'run', '--project', TORCH_ENV_DIR, 'python',
+           os.path.join(SCRIPT_DIR, 'generate_datasets_torch.py'), input_path, output_path]
+    env = {k: v for k, v in os.environ.items()
+           if k not in ('UV_PROJECT_ENVIRONMENT', 'VIRTUAL_ENV')}  # don't leak the main env
+    log(f"Running torch model in {TORCH_ENV_DIR}")
     log(f"  Model: {model_type} '{model_cfg.get('name', 'default')}'")
 
     t0 = time.time()
-    result = subprocess.run(
-        [batch_path, input_path, output_path],
-        capture_output=True,
-        text=True,
-        cwd=SCRIPT_DIR
-    )
+    result = subprocess.run(cmd, capture_output=True, text=True, cwd=SCRIPT_DIR, env=env)
 
     # Print subprocess output
     if result.stdout:
@@ -586,7 +589,7 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
         emb_all = projector.fit_transform(X_all)
 
     elif model_type in ('fcn', 'cnn'):
-        # Run PyTorch models via external script in mursvis_3.14 env
+        # Run PyTorch models via external script in the isolated envs/torch env
         models_dir = config.get('models_dir', 'models')
         emb_all = run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size)
 

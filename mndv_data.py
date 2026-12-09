@@ -13,7 +13,7 @@ import re
 from math import ceil, log
 
 import numpy as np
-from datatour.dtutils.rotations import gen_disp_ds
+from datatour.dtutils.rotations import gen_disp_ds, gen_cache_rand_rot
 from copy import deepcopy
 
 
@@ -138,6 +138,15 @@ def gen_color_16_colors():
     ], dtype=np.float32) / 255
     return colors
 
+# One-vs-rest color modes are generated per class value. For high-cardinality
+# labels (e.g. a per-point `sample_idx` with hundreds of values) this produces
+# one full (n_samples, 3) array per class — which then gets copied into every
+# projected frame, exploding the frames pickle into tens of GB. ovr is only
+# practically useful for a handful of classes, so skip it past this cap (the
+# single `_ord` gradient mode is still emitted).
+MAX_OVR_CLASSES = 32
+
+
 def generate_all_colors(n_samples, labels=None):
     """Generate all color modes for storage in data file.
 
@@ -177,13 +186,17 @@ def generate_all_colors(n_samples, labels=None):
             label_colors = np.array([class_colors[val_to_idx[v]] for v in label_vals], dtype=np.float32)
             colors[f'{label_name}_ord'] = label_colors
 
-            # One-vs-rest colors (green/red) for each class
-            for class_val in unique_vals:
-                mask = label_vals == class_val
-                ovr_colors = np.zeros((n_samples, 3), dtype=np.float32)
-                ovr_colors[mask] = [0.0, 0.8, 0.0]      # Green for target class
-                ovr_colors[~mask] = [0.8, 0.0, 0.0]     # Red for rest
-                colors[f'{label_name}_ovr_{class_val}'] = ovr_colors
+            # One-vs-rest colors (green/red) for each class — only for
+            # low-cardinality labels (see MAX_OVR_CLASSES). A near-unique
+            # per-point label would otherwise emit hundreds of frame-sized
+            # arrays and blow up the frames pickle.
+            if n_classes <= MAX_OVR_CLASSES:
+                for class_val in unique_vals:
+                    mask = label_vals == class_val
+                    ovr_colors = np.zeros((n_samples, 3), dtype=np.float32)
+                    ovr_colors[mask] = [0.0, 0.8, 0.0]      # Green for target class
+                    ovr_colors[~mask] = [0.8, 0.0, 0.0]     # Red for rest
+                    colors[f'{label_name}_ovr_{class_val}'] = ovr_colors
 
     return colors
 
@@ -473,7 +486,8 @@ def save_frames(file_path, frames):
         pickle.dump(frames, f)
 
 
-def build_frames(ds_dir, data, n_rot, n_steps, frames_id, force=False, log_fn=None):
+def build_frames(ds_dir, data, n_rot, n_steps, frames_id, force=False, log_fn=None,
+                 rot_seed=None):
     """Build frame projection files for a dataset.
 
     Generates one pickle per (head, norm_mode) combination inside
@@ -488,6 +502,14 @@ def build_frames(ds_dir, data, n_rot, n_steps, frames_id, force=False, log_fn=No
         frames_id: Integer ID for the frames subdirectory
         force: If True, overwrite existing frame files
         log_fn: Callable(str) for progress messages; uses print if None
+        rot_seed: If set, re-seed numpy to this value before each head's
+            projection so every head (and norm mode) is projected through the
+            *identical* rotation sequence — making heads frame-by-frame
+            comparable. gen_disp_ds picks rotation matrices via np.random.choice
+            off the global RNG and may *generate* new cached matrices on first
+            use for a given n_dim (consuming RNG asymmetrically across heads), so
+            the cache is pre-warmed before the seeded region. Default None keeps
+            the original independent-per-head behavior.
 
     Returns:
         frames_id (same value passed in)
@@ -503,7 +525,15 @@ def build_frames(ds_dir, data, n_rot, n_steps, frames_id, force=False, log_fn=No
     num_frames = n_rot * n_steps
 
     log_fn(f"Building frames #{frames_id}: {n_rot}x{n_steps}={num_frames} frames, "
-           f"{num_heads} heads, norms={all_norms}")
+           f"{num_heads} heads, norms={all_norms}"
+           + (f", rot_seed={rot_seed}" if rot_seed is not None else ""))
+
+    # Pre-warm the rotation cache so no matrix *generation* happens inside the
+    # seeded region (which would consume the global RNG asymmetrically across
+    # heads and break the identical-projection guarantee).
+    if rot_seed is not None and num_heads > 0:
+        n_dim = heads[0]['points'].shape[1]
+        gen_cache_rand_rot(n_dim, n_rot + 1)
 
     ensure_frames_subdir(ds_dir, frames_id)
 
@@ -528,6 +558,9 @@ def build_frames(ds_dir, data, n_rot, n_steps, frames_id, force=False, log_fn=No
 
             x_nd_norm, f_nd_norm = normalize_nd_data(x_nd, f_nd, norm_mode)
             log_fn(f"  Projecting h{head_idx} norm={norm_mode}...")
+            if rot_seed is not None:
+                # Identical rotation sequence for every head / norm mode.
+                np.random.seed(rot_seed)
             frames = project_to_frames(x_nd_norm, f_nd_norm, n_rot, n_steps, colors_dict_h)
             save_frames(frame_path, frames)
             log_fn(f"  Saved h{head_idx:03d}_{norm_mode}.pkl")

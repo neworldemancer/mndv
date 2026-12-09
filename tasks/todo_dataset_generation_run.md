@@ -40,3 +40,7 @@ for visualization and analysis.
 - DS routing through `generate_datasets.py` for *named vector field dicts* is deferred
   (next iteration after v3.7.5) — not needed for this run; client already accepts dict input
 - If any model requires a new data format, capture in `docs/data_format.md`
+- Optional: save static diagnostic PNGs per imported dataset (charge histogram, label
+  coverage, per-sample sequence) — moved here from the archived
+  `completed_20261209_synth_dataset_viz.md`; interactive equivalents already exist in the
+  display clients

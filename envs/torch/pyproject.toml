@@ -1,0 +1,25 @@
+# Isolated PyTorch env for FCN/CNN dataset generation (generate_datasets_torch.py).
+# Kept separate from the main env (Open3D/Qt) on purpose. Created on first use by
+#   uv run --project envs/torch python generate_datasets_torch.py <in.pkl> <out.pkl>
+# (generate_datasets.py does this automatically). Env lives in envs/torch/.venv.
+[project]
+name = "mndv-torch"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "torch>=2.9",
+    "numpy>=2.0",
+]
+
+[tool.uv]
+package = false
+python-preference = "only-managed"
+
+# Windows/Linux: CUDA 12.8 builds (needed for RTX 50xx / Blackwell). macOS: PyPI build (CPU / MPS).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

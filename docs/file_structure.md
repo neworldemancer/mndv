@@ -1,6 +1,6 @@
 # File Structure
 
-## Main Application (v3.7.3)
+## Main Application (v3.7.15)
 
 ```
 mndv.py                     # Qt host + ZMQ server + data management + UI
@@ -11,29 +11,36 @@ mndv_utils.py               # ThrottledSender, AutoFPSController utilities
 mndv_widgets.py             # Reusable UI: SliderWidget, GenericSliderHandler, create_slider_group()
 mndv_cli.py                 # WSL render client (head_renderer) — Open3D offscreen rendering
 mndv_cli_utils.py           # Client utilities: Frame, FrameManager, DirtyFlagsManager, CommandDispatcher
-mndv_cli_starter.sh         # Helper script to launch WSL clients
+mndv_cli_starter.sh         # Starts one render head inside WSL (Windows only; uses .venv-wsl)
+mndv_check.py               # Installation self-check (imports, Open3D offscreen render)
 display_client.py           # Unified sample display client (Windows, PyQt6) — kind-dispatched renderers
 image_display_client.py     # Deprecated single-purpose display (kept as legacy template)
 mndv_config.yml             # Host configuration (timing, defaults)
 external/sample_display.py  # MuRS-side sample_display schema (read-only reference; MNDV does not import)
 ```
 
-## Launch Scripts
+## Install & Launch Scripts
 
 ```
-m.bat                       # Windows cmd: activates conda env and starts mndv.py
-m.sh                        # Git Bash: activates conda env and starts mndv.py
-user_conda_path.bat         # (gitignored) Machine-local conda path override for m.bat
-user_conda_path.sh          # (gitignored) Machine-local conda path override for m.sh
+install.bat                 # Windows installer: uv, .venv (host), WSL .venv-wsl (render heads), self-check
+install.sh                  # macOS / Linux / WSL installer: uv, system libs, uv sync, self-check
+mndv.bat                    # Windows launcher (uv run python mndv.py)
+mndv.sh                     # macOS / Linux launcher
+m.bat, m.sh                 # Short aliases for mndv.bat / mndv.sh
+pyproject.toml, uv.lock     # Single dependency spec for all platforms
+.python-version             # Python 3.12 pin for uv
+.venv/                      # (gitignored) Host env — Windows, or everything on macOS/Linux
+.venv-wsl/                  # (gitignored) WSL render-head env on Windows machines
+user_conda_path.bat/.sh     # (gitignored, optional) Legacy conda env used when .venv is absent
 ```
 
 ## Dataset Generation
 
 ```
 generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN) — runs in mursvis_3.12
-generate_datasets_torch.py  # PyTorch training/inference — runs in mursvis_3.14 via run_torch.bat
+generate_datasets_torch.py  # PyTorch training/inference — runs in envs/torch via `uv run --project envs/torch`
 datasets_config.yml         # Dataset generation configuration (datasets, models, frame settings)
-run_torch.bat               # Activates mursvis_3.14 and runs generate_datasets_torch.py
+envs/torch/                 # Isolated torch env: pyproject.toml, uv.lock, .python-version (3.14), .venv/ (gitignored)
 ```
 
 ## Dataset Storage
@@ -63,7 +70,8 @@ models/                     # Neural network weights (FCN/CNN)
 ## Runtime Directories
 
 ```
-logs/                       # Host and client log files
+logs/                       # host.log, client_<id>.log, log_display_<name>.log (loggers, file only)
+                            # client_<id>.out, display_<name>.out: raw stdout/stderr of each child (native warnings, crashes)
 temp/                       # Transient frame data (custom data, generated on Load)
 ```
 
@@ -91,9 +99,8 @@ tasks/
   lessons.md                            # Accumulated lessons from corrections (AI self-improvement)
   todo_display_types_spec.md            # Per-display-client role + load contract (head_renderer, image_display)
   todo_dataset_generation_run.md        # Run ds generation for all trained models
-  todo_field_modifiers.md               # Field offset modifiers (sub_layer0 done; verify pending)
+  todo_extended_field_modifiers.md      # Field offset modifiers (sub_layer0 done; verify pending)
   todo_platforms_deployment.md          # Mac test + pip packaging
-  todo_synth_dataset_viz.md             # Diagnostic plots for MuRS imports
   todo_image_transfer_encoding.md       # (legacy)
   completed/                            # Archived completed todos (completed_YYYYMMDD_*.md)
 ```
@@ -105,5 +112,5 @@ tasks/
   run_py.md     # /run_py  — how to run Python without conda activate
   task.md       # /task    — task management workflow
   lessons.md    # /lessons — self-improvement loop
-  launch.md     # /launch  — help user run m.bat/m.sh
+  launch.md     # /launch  — help user install / run mndv.bat / mndv.sh
 ```

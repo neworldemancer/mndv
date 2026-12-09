@@ -7,7 +7,7 @@ See also: `datasets_config.yml` for configuration, `docs/data_format.md` for dat
 
 ```bash
 # Generate all datasets with default config
-C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe generate_datasets.py
+uv run python generate_datasets.py
 
 # Use custom config
 ... generate_datasets.py --config my_config.yml
@@ -15,6 +15,44 @@ C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe generate_datasets.py
 # Force regenerate all files (ignore existing)
 ... generate_datasets.py --force
 ```
+
+### Canonical example shapes — "Generate Examples" button (`example_datasets.py`)
+
+The Data tab's **Generate Examples** button builds the canonical shapes from
+`datatour.dtutils.examples` into one dataset each, named
+`datasets/<shape>_<N>D_<H>H/`, using the tab's **Dims (N)**, **Heads (H)**,
+**Points**, **Rots**, and **Steps** fields. Each example is extended into the
+mNDV format with:
+
+- **Layers** — the whole shape scaled by `[0.7, 0.8, 0.9, 1.0]`, flattened in
+  `(layer, sample)` order with `layer_idx` / `sample_idx` labels.
+- **Field `v`** — the displacement that rotates each point ~10° about the origin
+  in the (0, 1) plane.
+- **Charge `r`** — Euclidean distance from origin, per point — the first charge,
+  so the Filter tab's per-head charge percentile operates on it.
+
+All heads carry identical data (no per-head transformation is baked in) and share
+**identical projection frames**. Two stereo views from a single head are produced
+at display time by the 1->2-head parallax feature.
+
+Shape selection vs. dimension:
+
+| Shape | Dim | Notes |
+|-------|-----|-------|
+| `cube` | 3D, 4D, 5D (fixed) | always built (one dataset per dim) |
+| `table` | 4D (fixed) | always built |
+| `ball_shell`, `filled_cube`, `filled_sphere` | N | built at requested N |
+| `sphere_equators` | N (≤ 8) | deduped to `C(N,2)` distinct equators (8D ≈ 1.6k pts); cap bounds the internal `n!` permutation enumeration |
+| `mnist` | 8D (fixed) | real labeled dataset: MNIST → 8×8 → UMAP 8D, ~5k pts (single layer), per-point `digit` label; uses `fetch_openml` + `umap-learn` (no torch), skipped on download/UMAP error |
+| `mnist_px` | 16D (fixed) | MNIST → 4×4 raw pixel vectors (no projection), ~5k pts (single layer), per-point `digit` label; uses `fetch_openml` (no torch), skipped on download error |
+
+Existing dataset dirs are skipped (no `--force` equivalent in the button yet).
+Programmatic entry point: `example_datasets.generate_example_datasets(...)`.
+
+The shared-projection guarantee is implemented via
+`mndv_data.build_frames(rot_seed=...)`: numpy is re-seeded before each head's
+projection (and the rotation-matrix cache pre-warmed) so `gen_disp_ds` selects
+the same rotation matrices for every head.
 
 ### MuRS Datasets conversion
 
@@ -53,12 +91,15 @@ level) keep working unchanged.
 
 ## Two-Environment Architecture
 
-- **`generate_datasets.py`** — runs in `mursvis_3.12` (no PyTorch)
+- **`generate_datasets.py`** — runs in the project env (`uv run`, no PyTorch)
   - Handles PCA and UMAP projections directly
-  - For FCN/CNN: calls `run_torch.bat` to run in a separate PyTorch environment
+  - For FCN/CNN: runs `uv run --project envs/torch python generate_datasets_torch.py in.pkl out.pkl`
 
-- **`generate_datasets_torch.py`** — runs in `mursvis_3.14` (PyTorch)
-  - Called via `run_torch.bat`
+- **`generate_datasets_torch.py`** — runs in the isolated torch env `envs/torch/` (own `pyproject.toml`,
+  `uv.lock`, Python 3.14, `.venv`); uv creates/syncs it on first use (~3 GB download)
+  - Windows/Linux: torch from the PyTorch **CUDA 12.8** index (RTX 50xx needs ≥ cu128; driver ≥ 570);
+    macOS: PyPI build, uses MPS on Apple Silicon. Device: cuda → mps → cpu
+  - Kept separate so torch's CUDA/OpenMP libraries never clash with Open3D/Qt in the main env
   - Accepts input pickle, outputs embeddings pickle
 
 ## Skip Logic

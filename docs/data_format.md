@@ -77,7 +77,13 @@ default or on `|q|` when "Range over |q|" is checked.
 | `random` | Random colors (fixed seed per dataset) |
 | `z_depth` | Blue→red colormap based on projected z (computed per-frame) |
 | `{label}_random` | Random color per class value |
+| `{label}_ord` | Blue→orange gradient over class values (any cardinality) |
 | `{label}_ovr_{class}` | One-vs-rest: green for target class, red for others |
+
+`{label}_ovr_*` modes are only generated when a label has ≤ `MAX_OVR_CLASSES`
+(32) distinct values — a near-unique per-point label would otherwise emit one
+frame-sized array per class and explode the frames pickle. `{label}_ord` is
+always emitted.
 
 `z_depth` uses the norm of all Nd dimensions complementary to those projected into 2D.
 

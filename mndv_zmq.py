@@ -4,6 +4,7 @@ import zmq
 import json
 import re
 import subprocess
+import sys
 import time
 import logging
 import traceback
@@ -17,8 +18,17 @@ log = logging.getLogger("host")
 
 
 def get_wsl_host_ip():
-    """Parse ipconfig to find WSL adapter IPv4 address."""
-    result = subprocess.run(['ipconfig'], capture_output=True, text=True)
+    """Parse ipconfig to find the WSL adapter IPv4 address (Windows only).
+
+    Raises RuntimeError when not on Windows or no WSL adapter exists
+    (e.g. WSL mirrored networking, where localhost works).
+    """
+    if sys.platform != 'win32':
+        raise RuntimeError("WSL host IP only exists on Windows")
+    try:
+        result = subprocess.run(['ipconfig'], capture_output=True, text=True)
+    except OSError as e:
+        raise RuntimeError(f"ipconfig failed: {e}") from e
 
     lines = result.stdout.split('\n')
     in_wsl_section = False
@@ -30,13 +40,27 @@ def get_wsl_host_ip():
             continue
 
         # Look for IPv4 in WSL section
-        if in_wsl_section and 'IPv4 Address' in line:
+        if in_wsl_section and 'IPv4' in line:  # 'IPv4 Address' / localized variants
             # Extract IP: "   IPv4 Address. . . . . . . . . . . : 172.19.208.1"
             match = re.search(r':\s*(\d+\.\d+\.\d+\.\d+)', line)
             if match:
                 return match.group(1)
 
     raise RuntimeError("Could not find WSL adapter IP in ipconfig output")
+
+
+def to_wsl_path(win_path) -> str:
+    """Translate a Windows path to its WSL path via `wslpath` (falls back to /mnt/<drive>/...)."""
+    p = str(win_path).replace('\\', '/')
+    try:
+        out = subprocess.run(['wsl', '-e', 'wslpath', '-a', p],
+                             capture_output=True, text=True, timeout=30, check=True).stdout.strip()
+        if out:
+            return out
+    except (OSError, subprocess.SubprocessError):
+        pass
+    drive, rest = p.split(':', 1)
+    return f"/mnt/{drive.lower()}{rest}"
 
 
 class ZMQHostThread(QThread):
