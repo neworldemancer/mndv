@@ -50,7 +50,7 @@ Point cloud visualizer for n-dimensional scatter plot / vector field data using 
 with Open3D rendering — without explicit dimensionality reduction. Data is observed in native
 dimension through a set of (2+rest)-D projections via the `datatour` library.
 
-**Current Version:** v3.7.15 (Dec 2026) — see `CHANGELOG.md`
+**Current Version:** v3.7.16 (Dec 2026) — see `CHANGELOG.md`
 
 ---
 
@@ -71,6 +71,52 @@ Syntax check form:
 ```bash
 .venv/Scripts/python.exe -m py_compile <file> && echo OK
 ```
+
+**Verify a change** (both must pass before marking a task done):
+```bash
+.venv/Scripts/python.exe -m pytest -q          # fast smoke suite, ~2 s, no heads, writes only to tmp
+.venv/Scripts/python.exe tests/e2e_heads.py    # real host -> WSL heads -> images round trip, ~15 s (--stereo too)
+```
+`e2e_heads.py` overwrites `logs/client_*` — run it in a worktree (below) when the current logs matter.
+
+---
+
+## Code Map — where a change goes
+
+| Change | Where |
+|--------|-------|
+| Host window state, `__init__`, shutdown | `mndv.py` (`MainWindow` = mixins below + `QMainWindow`) |
+| Spawn/kill heads & display clients, ZMQ callbacks, settings sync | `mndv_host/clients.py` |
+| Filter tab (labels, charge percentile, point masks) | `mndv_host/filters.py` |
+| New widget / tab in the control panel | `mndv_host/panel.py` (build) + `mndv_host/controls.py` (handler) |
+| Dataset generate/save/load, frames build/load | `mndv_host/data_io.py` (+ pure helpers in `mndv_data.py`) |
+| Frames picker / batch chooser dialogs | `mndv_host/dialogs.py` |
+| Viewport mouse/camera, image display | `mndv_host/viewport.py` |
+| New ZMQ command for render heads | `mndv_render/commands.py` + `docs/zmq_protocol.md` (a test enforces it) |
+| Point picking | `mndv_render/picking.py` |
+| Scene, camera, field lines, render loop, connection | `mndv_cli.py` (`Open3DRenderClient`) |
+| Sample-display renderer for one data kind | `mndv_display/<kind>.py`; shared helpers `mndv_display/base.py`; routing `mndv_constants.KIND_RENDERERS` |
+| Display-client window / ZMQ | `display_client.py` |
+| Example datasets / dataset generator | `example_datasets.py` / `generate_datasets.py` |
+
+Mixins share state through `self` (all attributes are created in `MainWindow.__init__` /
+`Open3DRenderClient.__init__`). A method name must exist in only one mixin — `tests/test_smoke.py` checks.
+Code in a subpackage that needs the repo root uses `Path(__file__).parent.parent` (or `mndv_host.common.SCRIPT_DIR`).
+
+---
+
+## Isolated Tasks (git worktrees)
+
+Each task can run in its own checkout + branch, so parallel work (or a risky experiment)
+never touches the main checkout's `logs/`, `datasets/` or envs:
+
+```bash
+git worktree add -b task/<name> ../mndv-<name> main
+cd ../mndv-<name> && install.bat 1            # own .venv + .venv-wsl (uv cache makes it ~1 min)
+# work, then: pytest + tests/e2e_heads.py, docs, commit on the branch
+git worktree remove ../mndv-<name>            # after merging
+```
+`datasets/` is gitignored, so a fresh worktree starts empty: use Generate Examples or copy a dataset in.
 
 ---
 
@@ -108,6 +154,7 @@ Active tasks live in `tasks/todo_*.md`. Completed ones are archived under
 | `tasks/completed/completed_20261209_stereo_parallax.md` | Done — 1-head dataset as 2-viewport stereo pair with depth-parallax slider (v3.7.14) |
 | `tasks/completed/completed_20261209_generate_examples.md` | Done — Generate Examples button, canonical datatour datasets per Dims×Heads (v3.7.13) |
 | `tasks/completed/completed_20261209_synth_dataset_viz.md` | Done (superseded) — MuRS import diagnostics covered by text/time-series display renderers |
+| `tasks/completed/completed_20261209_modular_refactor.md` | Done — host/display/render split into `mndv_host/`, `mndv_display/`, `mndv_render/`; pytest smoke + e2e heads test (v3.7.16) |
 | `tasks/completed/completed_20261209_installation.md` | Done — one-script install per OS (uv), native heads on macOS/Linux, README install section (v3.7.15) |
 | `tasks/completed/completed_20260427_batch_splitting.md` | Done — slice MuRS imports into per-batch `bNNN/` dataset folders (v3.7.8) |
 | `tasks/completed/completed_20260426_ux_polish.md` | Done — slider dbl-click reset, log Field Scale, status bar, head hover, viewport maximize (v3.7.7) |

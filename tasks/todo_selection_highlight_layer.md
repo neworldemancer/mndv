@@ -2,7 +2,7 @@
 
 **Status**: Open
 **Priority**: medium — cross-head selection feedback; foundation for display↔renderer linking
-**Touches**: `mndv_cli.py`, `mndv.py`, `display_client.py`
+**Touches**: `mndv_cli.py` (scene: 2nd cloud), `mndv_render/commands.py` (new command + `docs/zmq_protocol.md`), `mndv_host/clients.py` / `controls.py`, `display_client.py` + `mndv_display/base.py` (linking)
 
 ## Goal
 

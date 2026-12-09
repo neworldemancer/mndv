@@ -2,6 +2,7 @@
 
 **Status**: Partially done — offset + docs done; test dataset needs visual verification
 **Priority**: High
+**Touches**: `mndv_cli.py` (field lines), `mndv_render/commands.py`, `mndv_host/panel.py` + `controls.py`, `generate_datasets.py` (test dataset)
 
 ## Background
 

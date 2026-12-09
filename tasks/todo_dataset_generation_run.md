@@ -2,6 +2,7 @@
 
 **Status**: Open
 **Priority**: High — needed for final project evaluation / conclusion
+**Touches**: `generate_datasets.py`, `datasets_config.yml`, `envs/torch/` (FCN/CNN)
 
 ## Goal
 

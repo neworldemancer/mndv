@@ -2,7 +2,7 @@
 
 **Status**: Open
 **Priority**: low — one-liner visual polish
-**Touches**: `display_client.py :: TextClassificationRenderer._repaint` only
+**Touches**: `mndv_display/text.py :: TextClassificationRenderer._repaint` only
 
 ## Goal
 

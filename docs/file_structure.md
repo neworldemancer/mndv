@@ -1,22 +1,49 @@
 # File Structure
 
-## Main Application (v3.7.15)
+## Main Application (v3.7.16)
 
 ```
-mndv.py                     # Qt host + ZMQ server + data management + UI
+mndv.py                     # Host entry: config, logger, MainWindow (__init__/closeEvent) composed of mndv_host mixins
 mndv_data.py                # Data management (pure functions): load, save, generate frames
 mndv_zmq.py                 # ZMQHostThread: ROUTER server, queue-based send, WSL IP detection
 mndv_constants.py           # Centralized constants and slider configs (SliderConfig)
 mndv_utils.py               # ThrottledSender, AutoFPSController utilities
 mndv_widgets.py             # Reusable UI: SliderWidget, GenericSliderHandler, create_slider_group()
-mndv_cli.py                 # WSL render client (head_renderer) — Open3D offscreen rendering
+mndv_cli.py                 # Render head entry (head_renderer): Open3DRenderClient — scene, camera, field lines, render loop
 mndv_cli_utils.py           # Client utilities: Frame, FrameManager, DirtyFlagsManager, CommandDispatcher
 mndv_cli_starter.sh         # Starts one render head inside WSL (Windows only; uses .venv-wsl)
 mndv_check.py               # Installation self-check (imports, Open3D offscreen render)
-display_client.py           # Unified sample display client (Windows, PyQt6) — kind-dispatched renderers
+display_client.py           # Unified sample display client (PyQt6): window, ZMQ thread, kind -> renderer dispatch
 image_display_client.py     # Deprecated single-purpose display (kept as legacy template)
 mndv_config.yml             # Host configuration (timing, defaults)
 external/sample_display.py  # MuRS-side sample_display schema (read-only reference; MNDV does not import)
+```
+
+## Packages (v3.7.16 split — one concern per module; see CLAUDE.md "Code Map")
+
+```
+mndv_host/                  # Host building blocks, mixed into mndv.MainWindow
+  common.py                 #   paths (SCRIPT_DIR = repo root), 'host' logger, child .out helpers
+  dialogs.py                #   DatasetDialog (frames picker), BatchChoiceDialog
+  viewport.py               #   ViewportWidget (one head's image + mouse camera control)
+  clients.py                #   ClientsMixin: spawn/kill heads + display clients, ZMQ callbacks, settings sync
+  filters.py                #   FiltersMixin: Filter tab, charge percentile, point masks
+  panel.py                  #   PanelMixin: builds the control panel
+  controls.py               #   ControlsMixin: slider/checkbox handlers, maximize, animation
+  data_io.py                #   DataMixin: generate/save/load datasets, build/load frames
+mndv_display/               # Display-client renderers, one per data kind
+  base.py                   #   BaseRenderer + npz / nd.pkl loaders
+  generic.py, tabular.py, text.py, timeseries.py
+mndv_render/                # Render-head building blocks, mixed into mndv_cli.Open3DRenderClient
+  commands.py               #   CommandsMixin: ZMQ command handlers (_cmd_*) + registration
+  picking.py                #   PickingMixin: screen-space point query
+```
+
+## Tests
+
+```
+tests/test_smoke.py         # pytest (~2 s): imports, mixin shadowing, kind routing, ZMQ commands vs docs, dataset build/load
+tests/e2e_heads.py          # host -> real render heads -> images + point query (Windows: WSL heads; else native)
 ```
 
 ## Install & Launch Scripts
@@ -105,11 +132,7 @@ docs/
 ```
 tasks/
   lessons.md                            # Accumulated lessons from corrections (AI self-improvement)
-  todo_display_types_spec.md            # Per-display-client role + load contract (head_renderer, image_display)
-  todo_dataset_generation_run.md        # Run ds generation for all trained models
-  todo_extended_field_modifiers.md      # Field offset modifiers (sub_layer0 done; verify pending)
-  todo_platforms_deployment.md          # Mac test + pip packaging
-  todo_image_transfer_encoding.md       # (legacy)
+  todo_*.md                             # Open tasks — each lists the modules it touches (see CLAUDE.md Tasks table)
   completed/                            # Archived completed todos (completed_YYYYMMDD_*.md)
 ```
 

@@ -2,7 +2,7 @@
 
 **Status**: Open (in progress)
 **Priority**: medium — extends text inspection beyond per-head charge heatmap
-**Touches**: `display_client.py :: TextClassificationRenderer` only
+**Touches**: `mndv_display/text.py :: TextClassificationRenderer` (+ shared helpers in `mndv_display/base.py`)
 
 ## Goal
 

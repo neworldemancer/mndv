@@ -22,3 +22,6 @@ user_conda_path.sh
 
 /external*/*
 /datasets/*
+
+# tests/e2e_heads.py scratch datasets (removed after the run)
+scratch_e2e/

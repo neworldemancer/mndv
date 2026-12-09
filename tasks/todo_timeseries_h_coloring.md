@@ -3,7 +3,7 @@
 **Status**: Open (in progress)
 **Priority**: medium — extends the climate / peaks panel with the same
 inspection power the text renderer just got
-**Touches**: `display_client.py` — `BaseRenderer` (refactor) + `TimeSeriesRegressionRenderer`
+**Touches**: `mndv_display/timeseries.py :: TimeSeriesRegressionRenderer` + `mndv_display/base.py :: BaseRenderer` helpers
 
 ## Goal
 

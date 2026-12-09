@@ -4,7 +4,7 @@ Point cloud visualizer for n-dimensional scatter plot / vector field data using 
 with Open3D rendering — without explicit dimensionality reduction. Data is observed in native
 dimension through animated (2+rest)-D projections via the `datatour` library.
 
-**Current Version:** v3.7.15 (Dec 2026)
+**Current Version:** v3.7.16 (Dec 2026)
 
 ---
 
@@ -81,6 +81,7 @@ See `docs/data_format.md` for full format reference.
 
 | Version | Date | Highlights |
 |---------|------|------------|
+| v3.7.16 | Dec 2026 | Internal: modular host/display/render packages, smoke + end-to-end tests |
 | v3.7.15 | Dec 2026 | One-script install per OS (uv), native render heads on macOS/Linux |
 | v3.7.14 | Jun 2026 | Stereo parallax, Generate Examples |
 | v3.7.3 | Feb 2026 | ZMQ thread-safety, client ID fix, first-render fix |

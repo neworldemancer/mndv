@@ -2,6 +2,7 @@
 
 **Status**: Open
 **Priority**: Low (micro-optimization)
+**Touches**: `mndv_render/commands.py` (`_cmd_render` encode), `mndv_zmq.py` (decode); same pattern for point masks in `mndv_host/filters.py`
 
 ## Goal
 

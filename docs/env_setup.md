@@ -67,6 +67,17 @@ automatically on first use. To prepare / check it up front:
 uv run --project envs/torch python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
 
+## Development & tests
+
+`uv sync` also installs the `dev` group (pytest).
+
+```bash
+uv run pytest                         # fast smoke suite (no render heads, writes only to tmp)
+uv run python tests/e2e_heads.py      # host -> real render heads -> images; --stereo for the 2-view path
+```
+In WSL prefix with `UV_PROJECT_ENVIRONMENT=.venv-wsl`. To work on a task without touching the main
+checkout's `logs/` / `datasets/`, use a git worktree — see CLAUDE.md "Isolated Tasks".
+
 ## Troubleshooting
 
 | Symptom | Fix |

@@ -24,6 +24,20 @@ Windows (Qt Host)                    WSL (Render Clients)
                                      +------------------+
 ```
 
+## Code Organization (v3.7.16)
+
+The three processes each have a thin entry module plus a package of single-concern modules:
+
+| Process | Entry | Package |
+|---------|-------|---------|
+| Host (Qt UI + ZMQ ROUTER) | `mndv.py` — `MainWindow(ClientsMixin, FiltersMixin, PanelMixin, ControlsMixin, DataMixin, QMainWindow)` | `mndv_host/` |
+| Render head (Open3D offscreen) | `mndv_cli.py` — `Open3DRenderClient(CommandsMixin, PickingMixin)` | `mndv_render/` |
+| Display client (sample inspection) | `display_client.py` — kind -> renderer dispatch | `mndv_display/` (one renderer per kind) |
+
+Mixins are plain classes with no `__init__`: all state is created in the entry class's `__init__`
+and shared via `self`, so moving a method between mixins never changes behaviour. The split was a
+pure move (method sources verified identical); only repo-root path lookups were adapted.
+
 ## Client Types
 
 - `head_renderer-{id}` — WSL render clients for 3D visualization (Open3D offscreen)

@@ -2,6 +2,7 @@
 
 **Status**: Routing v2 (kind-based) implemented in v3.7.9 (2026-04-27); all kinds have concrete renderers (`sequence_prediction` reuses the time-series panel)
 **Priority**: High — clarifies how each renderer consumes a (per-batch) MNDV dataset
+**Touches**: `mndv_display/*` (one renderer per kind), `display_client.py` (dispatch), `mndv_constants.KIND_RENDERERS`, `mndv_host/clients.py` (spawn), `docs/data_format.md`
 
 ## Purpose
 

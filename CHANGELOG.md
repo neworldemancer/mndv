@@ -6,6 +6,7 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.7.16 | 2026-12-09 | **Modular layout** — `mndv.py` / `display_client.py` / `mndv_cli.py` split into `mndv_host/`, `mndv_display/`, `mndv_render/` (pure move); pytest smoke suite + `tests/e2e_heads.py`; worktree workflow for isolated tasks |
 | v3.7.15 | 2026-12-09 | **One-script install per OS** — `install.bat` (Win host `.venv` + WSL `.venv-wsl`) / `install.sh` (macOS/Linux/WSL), uv-only (`pyproject.toml` + `uv.lock` with full deps), `mndv_check.py` self-check; render heads spawn natively on macOS/Linux |
 | v3.7.14 | 2026-06-12 | **Stereo parallax** — load a 1-head dataset as 2 viewports; depth-dependent horizontal shift `x' = x + eye·scale·(z−z0)` per eye, Display-tab `Parallax` slider (−0.1..+0.1). `DatasetDialog` stereo checkbox (1-head only); host display-vs-data head mapping; `SET_PARALLAX` / `SET_PARALLAX_EYE` |
 | v3.7.13 | 2026-06-11 | **Generate Examples** button + `example_datasets.py`: canonical `datatour` shapes as `<name>_<N>D_<H>H` datasets (4 scaled layers, ~10° rotation field, distance charge); `build_frames(rot_seed=...)` for identical per-head projections |
@@ -35,6 +36,27 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
   `profiling/render_profile.json`; `--report` compares records. Docs: `docs/profiling.md`.
   Baseline (Threadripper 9970X, RTX 5090 via WSL Mesa d3d12, 960x540): render ~22 ms flat for 1e4-1e6 points;
   switch+render 22 / 30 / 158 ms at 1e4 / 1e5 / 1e6.
+
+---
+
+## [v3.7.16] - 2026-12-09
+
+### Changed (no behaviour change)
+- **Host** `mndv.py` (2470 → ~300 lines): `MainWindow` is now composed of mixins in `mndv_host/`
+  (`clients`, `filters`, `panel`, `controls`, `data_io`) plus `dialogs`, `viewport`, `common`.
+- **Display client** `display_client.py` (1681 → ~360): renderers moved to `mndv_display/`, one file per kind.
+  Renderer modules log through the `mndv_display` package logger (same log file as before).
+- **Render head** `mndv_cli.py` (1199 → ~800): ZMQ command handlers → `mndv_render/commands.py`,
+  point picking → `mndv_render/picking.py`.
+- Verified as a pure move: every method's source is identical before/after (scripted check over all 12 classes).
+  Repo-root path lookups (`__file__`) in moved code were adapted to the new depth.
+
+### Added
+- `tests/test_smoke.py` (pytest, dev dependency group): imports, mixin method-shadowing guard, kind → renderer
+  routing, every render-head command registered **and** documented in `docs/zmq_protocol.md`, example dataset build/load.
+- `tests/e2e_heads.py`: offscreen host → real render heads (WSL on Windows, native elsewhere) → images + point query.
+  Passing on Windows+WSL (2 heads, stereo) and with native heads inside WSL.
+- CLAUDE.md: Code Map (which file a change goes in), verify commands, git-worktree workflow for isolated tasks.
 
 ---
 
