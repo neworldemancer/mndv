@@ -84,6 +84,7 @@ Syntax check form:
 | `docs/env_setup.md` | Environment setup for Windows, WSL, Mac; tested versions |
 | `docs/file_structure.md` | All project files and directories explained |
 | `docs/datasets.md` | Dataset generator usage, config, skip logic, examples |
+| `docs/profiling.md` | Render profiler (`profiling/profile_render.py`), record format, comparing patches |
 | `CHANGELOG.md` | Full version history |
 
 ## Tasks

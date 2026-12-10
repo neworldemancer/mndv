@@ -27,6 +27,17 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 ---
 
+## [Unreleased]
+
+### Added
+- `profiling/profile_render.py`: render-head benchmark (static render; frame switch + render; optional field),
+  1000 runs per point count, appends system/GPU/graphics-path/git info + timing stats to
+  `profiling/render_profile.json`; `--report` compares records. Docs: `docs/profiling.md`.
+  Baseline (Threadripper 9970X, RTX 5090 via WSL Mesa d3d12, 960x540): render ~22 ms flat for 1e4-1e6 points;
+  switch+render 22 / 30 / 158 ms at 1e4 / 1e5 / 1e6.
+
+---
+
 ## [v3.7.15] - 2026-12-09
 
 ### Added

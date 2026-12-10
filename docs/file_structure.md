@@ -34,6 +34,13 @@ pyproject.toml, uv.lock     # Single dependency spec for all platforms
 user_conda_path.bat/.sh     # (gitignored, optional) Legacy conda env used when .venv is absent
 ```
 
+## Profiling
+
+```
+profiling/profile_render.py # Render-head benchmark (render / frame-switch+render) with system info -> JSON
+profiling/render_profile.json  # Permanent profiling history (pretty JSON list, one record per run) — see docs/profiling.md
+```
+
 ## Dataset Generation
 
 ```
@@ -90,6 +97,7 @@ docs/
   env_setup.md              # Environment setup for Windows, WSL, Mac
   file_structure.md         # This file
   datasets.md               # Dataset generator usage, config, examples
+  profiling.md              # Render profiler usage and record format
 ```
 
 ## Tasks
