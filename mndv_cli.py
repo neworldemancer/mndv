@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional, Callable
 
 from mndv_cli_utils import FrameManager, DirtyFlagsManager, Frame, CommandDispatcher, hard_exit
+from mndv_constants import APP_VERSION
 
 # Config
 DEFAULT_HOST = "127.0.0.1"
@@ -1223,7 +1224,7 @@ def main():
     logger = setup_logger(args.id)
 
     logger.info("=" * 60)
-    logger.info(f"Open3D ZMQ Render Client v3.7 (ID: {args.id})")
+    logger.info(f"Open3D ZMQ Render Client v{APP_VERSION} (ID: {args.id})")
     logger.info("=" * 60)
     logger.info(f"Open3D version: {o3d.__version__}")
     logger.info(f"Connecting to: {args.host}:{args.port}")

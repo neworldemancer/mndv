@@ -5,6 +5,7 @@ Acts as ZMQ ROUTER server on port 5555.
 Spawns Open3D render-head processes (local, all platforms) and manages the viewport grid.
 """
 
+import html
 import sys
 import time
 import subprocess
@@ -121,7 +122,7 @@ log = None
 
 # Import centralized constants
 from mndv_constants import (
-    DEFAULT_PORT, DEFAULT_BACKGROUND,
+    APP_VERSION, DEFAULT_PORT, DEFAULT_BACKGROUND,
     POINT_SIZE_SLIDER, FIELD_SCALE_SLIDER, FIELD_COLOR_SLIDER, FIELD_LINE_WIDTH_SLIDER,
     PARALLAX_SLIDER,
     FRAME_INDEX_THROTTLE_MS, DEFAULT_N_POINTS,
@@ -620,7 +621,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, port=DEFAULT_PORT, config=None):
         super().__init__()
-        self.setWindowTitle("NDV Display (v3.7)")
+        self.setWindowTitle(f"NDV Display (v{APP_VERSION})")
         self.setGeometry(50, 50, 1400, 900)
         self.setWindowIcon(QIcon(str(pl.Path(__file__).parent / "ico" / "MNDV.ico")))
 
@@ -1344,7 +1345,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout()
         panel.setLayout(layout)
 
-        title = QLabel("NDV Display (v3.7)")
+        title = QLabel(f"NDV Display (v{APP_VERSION})")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-weight: bold; font-size: 16px; padding: 10px;")
         layout.addWidget(title)
@@ -1596,6 +1597,17 @@ class MainWindow(QMainWindow):
         tab3 = QWidget()
         tab3_layout = QVBoxLayout()
         tab3.setLayout(tab3_layout)
+
+        # Loaded dataset (path + params), wrapped; filled by _set_dataset_info
+        loaded_group = QGroupBox("Loaded dataset")
+        loaded_layout = QVBoxLayout()
+        loaded_group.setLayout(loaded_layout)
+        self.dataset_info_label = QLabel()
+        self.dataset_info_label.setWordWrap(True)
+        self.dataset_info_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        loaded_layout.addWidget(self.dataset_info_label)
+        tab3_layout.addWidget(loaded_group)
+        self._set_dataset_info(None)
 
         # Data Parameters
         params_group = QGroupBox("Parameters")
@@ -2004,6 +2016,7 @@ class MainWindow(QMainWindow):
             self.loaded_data = None
             self.current_ds_dir = None
             self.current_frames_id = None
+            self._set_dataset_info(None)
             self.array_slider.setRange(0, 0)
             self.array_slider.setValue(0)
             log.info(f" All clients destroyed, no data generated")
@@ -2234,6 +2247,9 @@ class MainWindow(QMainWindow):
             self.array_slider.setRange(0, num_frames - 1)
             self.array_slider.setValue(0)
 
+        self._set_dataset_info(ds_dir, num_heads, n_samples, n_dims, self.current_frames_id,
+                               n_rot, n_steps, self.stereo_mode)
+
         # Wait for clients to connect (renderers = display heads, stereo => 2)
         expected_clients = display_heads + len(self.display_processes)
         if self.zmq_thread._client_count < expected_clients:
@@ -2251,6 +2267,24 @@ class MainWindow(QMainWindow):
 
         # Load frames into renderers
         self._load_norm_frames()
+
+    def _set_dataset_info(self, ds_dir, n_heads=0, n_points=0, n_dims=0, frames_id=None,
+                          n_rot=0, n_steps=0, stereo=False):
+        """Show which dataset is loaded, with its params, on the Data tab (None = nothing loaded)."""
+        if ds_dir is None:
+            self.dataset_info_label.setText("No dataset loaded")
+            return
+        ds_dir = pl.Path(ds_dir)
+        try:
+            name = ds_dir.resolve().relative_to(DATASETS_DIR.resolve()).as_posix()
+        except ValueError:
+            name = ds_dir.as_posix()
+        views = " (stereo, 2 views)" if stereo else ""
+        frames = (f"frames_{frames_id:05d}: {n_rot} rot × {n_steps} steps = {n_rot * n_steps} frames"
+                  if frames_id is not None else "no frames")
+        self.dataset_info_label.setText(
+            f"<b>{html.escape(name)}</b><br>{n_heads} head{'' if n_heads == 1 else 's'}{views} · {n_points:,} points · {n_dims} dims<br>{frames}")
+        self.dataset_info_label.setToolTip(str(ds_dir))
 
     def _build_frames(self):
         """Build frame projections for current dataset and frames_id.
@@ -2386,7 +2420,7 @@ def main():
         args = parser.parse_args()
 
         log.info("=" * 60)
-        log.info("NDV Display Host v3.7")
+        log.info(f"NDV Display Host v{APP_VERSION}")
         log.info("=" * 60)
         log.info(f"Port: {args.port}")
 

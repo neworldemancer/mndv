@@ -80,6 +80,9 @@ as local processes on every OS, from the one `.venv`.
 - **Stereo parallax default −0.017** when a 1-head dataset is loaded as stereo (double-click resets to it); the
   slider is set to 0 and disabled otherwise (it was 0 everywhere).
 - **Field scale range ×10 on both ends**: log slider now 3.16e-5 .. 631x (was 3.16e-4 .. 63x), default still 1x.
+- Window title, control-panel header and host/head startup logs show `v3.8` from one constant (`mndv_constants.APP_VERSION`, keep in sync with `pyproject.toml`); they were hardcoded to v3.7.
+- Data tab: **"Loaded dataset"** box (wrapped, selectable) with the dataset path under `datasets/`, heads (+ stereo),
+  points, dims, and the frames set (`frames_NNNNN`: rot × steps = frames); full path in the tooltip.
 - Display tab is scrollable (vertical scrollbar when the controls don't fit), like the Filter tab's label list.
 - `hard_exit()` (`mndv_cli_utils`) for the check, heads and profiler: skips interpreter teardown (Open3D
   renderer destructor) and keeps the real exit code on Windows (Open3D 0.20 turned `os._exit(0)` into 127).
