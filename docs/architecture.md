@@ -2,8 +2,10 @@
 
 ## System Diagram
 
+All processes run locally on one machine (Windows, macOS or Linux) and talk over ZMQ on `127.0.0.1`.
+
 ```
-Windows (Qt Host)                    WSL (Render Clients)
+Qt Host (mndv.py)                    Render heads (mndv_cli.py, 1 process each)
 +------------------+                 +------------------+
 | PyQt6 MainWindow |                 | head_renderer-0  |
 |   +----------+   |    ZMQ ROUTER   |   Open3D         |
@@ -11,23 +13,21 @@ Windows (Qt Host)                    WSL (Render Clients)
 |   +----------+   |    /DEALER      +------------------+
 |   | Viewport1|<--+----+            +------------------+
 |   +----------+   |    |            | head_renderer-1  |
-|   | Viewport2|<--+----+            |   Open3D         |
+|   | Viewport2|<--+----+            +------------------+
 |   +----------+   |    |            +------------------+
-|   | Viewport3|<--+----+            +------------------+
-|   |ControlPnl|   |    |            | head_renderer-N  |
-+------------------+    |            +------------------+
-                        |
-                        |            Windows (Display Clients)
-                        |            +------------------+
-                        +----------->| display-image    |
+|   | Viewport3|<--+----+            | head_renderer-N  |
+|   |ControlPnl|   |    |            +------------------+
++------------------+    |
+                        |            Display clients (display_client.py)
+                        +----------->| display-<name>   |
                                      |   Sample viewer  |
                                      +------------------+
 ```
 
 ## Client Types
 
-- `head_renderer-{id}` — WSL render clients for 3D visualization (Open3D offscreen)
-- `display-{type}` — Windows display clients for auxiliary features (e.g., sample inspection)
+- `head_renderer-{id}` — render heads: Open3D offscreen rendering, one process per viewport
+- `display-{type}` — display clients for auxiliary features (e.g., sample inspection)
 
 ## Data Flow
 
@@ -48,10 +48,12 @@ Windows (Qt Host)                    WSL (Render Clients)
 
 ## Architecture Decisions
 
-**Why ZMQ + WSL?**
-- Open3D's offscreen rendering works more reliably on Linux
-- ZMQ provides clean message-passing between host and clients
-- Decouples UI (Windows/Qt) from rendering (WSL/Open3D)
+**Why one process per render head (+ ZMQ)?**
+- Heads render in parallel: no GIL contention, and Open3D runs one rendering engine per process
+- A renderer crash (Open3D's OffscreenRenderer destructor can segfault) cannot take down the UI
+- On Windows, Open3D 0.20 cannot be loaded into a process that already imported PyQt6
+- ZMQ provides clean message-passing; the protocol is unchanged from the WSL era (until v3.7.15 Windows heads ran
+  in WSL because Open3D < 0.20 had no offscreen renderer on Windows)
 
 **Why render-in-flight gating?**
 - Rapid mouse interactions can flood the command queue with RENDER requests

@@ -264,5 +264,1123 @@
         }
       }
     ]
+  },
+  {
+    "timestamp": "2026-12-10T11:43:32+00:00",
+    "label": "open3d-0.20",
+    "notes": "colleague patch mndv-open3d-0.20-macos.patch (+libusb fix); WSL Vulkan -> llvmpipe software. graphics fields corrected by hand (profiler v1 captured init log before Filament printed the device). CAVEAT: ~3 min of this run overlapped a concurrent WSL uv sync + short GPU probe -> CPU-bound llvmpipe timings, esp. 1e5/1e6, may be somewhat inflated.",
+    "git": {
+      "commit": "4a6922c",
+      "branch": "main",
+      "subject": "Add render profiler with permanent JSON history + baseline",
+      "dirty": true,
+      "diff_sha1": "98c427a387"
+    },
+    "system": {
+      "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+      "os_system": "Linux",
+      "machine": "x86_64",
+      "machine_id": "9b5d9f79",
+      "python": "3.12.12",
+      "cpu_logical": 64,
+      "cpu": "AMD Ryzen Threadripper 9970X 32-Cores",
+      "cpu_mhz_current": 3994.042,
+      "cpu_physical": 32,
+      "cpu_mhz_max": null,
+      "mem_gb": 62.5,
+      "wsl": true,
+      "gpu": "NVIDIA GeForce RTX 5090, 610.88, 32607 MiB",
+      "gl_renderer": "D3D12 (NVIDIA GeForce RTX 5090)",
+      "windows_host": {
+        "cpu": "AMD Ryzen Threadripper 9970X 32-Cores",
+        "cores": 32,
+        "threads": 64,
+        "max_mhz": 4000,
+        "gpus": [
+          "USB Mobile Monitor Virtual Display | driver 2.0.0.1",
+          "NVIDIA GeForce RTX 5090 | driver 32.0.16.1088"
+        ],
+        "mem_gb": 127.4,
+        "os": "Microsoft Windows 11 Pro 10.0.26300"
+      },
+      "graphics_env": {
+        "GALLIUM_DRIVER": "d3d12",
+        "MESA_D3D12_DEFAULT_ADAPTER_NAME": "NVIDIA",
+        "LIBGL_ALWAYS_SOFTWARE": "false"
+      }
+    },
+    "graphics": {
+      "api": "Vulkan",
+      "context": "Linux headless (Filament Vulkan backend)",
+      "driver_path": "llvmpipe (software Vulkan) - no GPU Vulkan ICD in WSL Ubuntu 24.04 Mesa",
+      "gl_renderer": null,
+      "open3d": "0.20.0",
+      "init_log": [
+        "[Open3D INFO] EngineInstance: Vulkan software device detected; using Filament's Vulkan backend",
+        "(added by hand from the same env's mndv_check.py --render output:)",
+        "FEngine resolved backend: Vulkan",
+        "Vulkan device driver: llvmpipe Mesa 25.2.8-0ubuntu0.24.04.2 (LLVM 20.1.2)",
+        "Selected physical device 'llvmpipe (LLVM 20.1.2, 256 bits)' from 1 physical devices."
+      ],
+      "device": "llvmpipe (LLVM 20.1.2, 256 bits)"
+    },
+    "versions": {
+      "numpy": "2.4.2",
+      "open3d": "0.20.0"
+    },
+    "settings": {
+      "size": [
+        960,
+        540
+      ],
+      "runs": 1000,
+      "warmup": 20,
+      "commands": [
+        {
+          "cmd": "SET_POINT_SIZE",
+          "size": 1.3333333333333333
+        },
+        {
+          "cmd": "SET_BACKGROUND",
+          "r": 0.1,
+          "g": 0.1,
+          "b": 0.1
+        },
+        {
+          "cmd": "SET_PROJECTION",
+          "perspective": false
+        },
+        {
+          "cmd": "SET_SHOW_FIELD",
+          "show": false
+        },
+        {
+          "cmd": "SET_FIELD_SCALE",
+          "size": 1
+        },
+        {
+          "cmd": "SET_FIELD_COLOR",
+          "gray": 0.8
+        },
+        {
+          "cmd": "SET_FIELD_LINE_WIDTH",
+          "width": 5
+        },
+        {
+          "cmd": "SET_RENDERING",
+          "msaa": 8,
+          "antialiasing": false,
+          "aa_temporal": false,
+          "ambient_occlusion": false,
+          "ao_ssct": false,
+          "post_processing": true,
+          "shadowing": false,
+          "shadow_type": "PCF"
+        },
+        {
+          "cmd": "SET_POINT_MODIFIER",
+          "mode": "none"
+        },
+        {
+          "cmd": "SET_COLOR_MODE",
+          "mode": "point_id"
+        }
+      ]
+    },
+    "results": [
+      {
+        "points": 10000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 18.738,
+            "median": 18.611,
+            "std": 0.735,
+            "p5": 17.829,
+            "p95": 20.179,
+            "min": 17.052,
+            "max": 22.807,
+            "fps_mean": 53.4
+          },
+          "render_ms_internal": {
+            "mean": 18.536,
+            "median": 18.407,
+            "std": 0.722,
+            "p5": 17.632,
+            "p95": 19.935,
+            "min": 16.889,
+            "max": 22.6,
+            "fps_mean": 53.9
+          }
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 19.252,
+            "median": 19.204,
+            "std": 0.566,
+            "p5": 18.372,
+            "p95": 20.221,
+            "min": 17.786,
+            "max": 21.289,
+            "fps_mean": 51.9
+          },
+          "render_ms_internal": {
+            "mean": 19.053,
+            "median": 19.01,
+            "std": 0.563,
+            "p5": 18.183,
+            "p95": 20.032,
+            "min": 17.615,
+            "max": 21.086,
+            "fps_mean": 52.5
+          }
+        }
+      },
+      {
+        "points": 100000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 31.408,
+            "median": 31.436,
+            "std": 1.027,
+            "p5": 29.778,
+            "p95": 32.744,
+            "min": 28.744,
+            "max": 41.841,
+            "fps_mean": 31.8
+          },
+          "render_ms_internal": {
+            "mean": 31.205,
+            "median": 31.225,
+            "std": 1.024,
+            "p5": 29.595,
+            "p95": 32.534,
+            "min": 28.563,
+            "max": 41.553,
+            "fps_mean": 32
+          }
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 37.002,
+            "median": 37.101,
+            "std": 1.359,
+            "p5": 34.656,
+            "p95": 38.98,
+            "min": 33.421,
+            "max": 44.378,
+            "fps_mean": 27
+          },
+          "render_ms_internal": {
+            "mean": 36.788,
+            "median": 36.875,
+            "std": 1.351,
+            "p5": 34.467,
+            "p95": 38.769,
+            "min": 33.241,
+            "max": 44.185,
+            "fps_mean": 27.2
+          }
+        }
+      },
+      {
+        "points": 1000000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 161.228,
+            "median": 163.174,
+            "std": 9.085,
+            "p5": 141.84,
+            "p95": 171.679,
+            "min": 119.15,
+            "max": 197.363,
+            "fps_mean": 6.2
+          },
+          "render_ms_internal": {
+            "mean": 161.004,
+            "median": 162.957,
+            "std": 9.102,
+            "p5": 141.497,
+            "p95": 171.491,
+            "min": 118.94,
+            "max": 197.15,
+            "fps_mean": 6.2
+          }
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 265.504,
+            "median": 264.336,
+            "std": 8.929,
+            "p5": 254.259,
+            "p95": 278.917,
+            "min": 232.685,
+            "max": 341.506,
+            "fps_mean": 3.8
+          },
+          "render_ms_internal": {
+            "mean": 265.272,
+            "median": 264.078,
+            "std": 8.923,
+            "p5": 254.012,
+            "p95": 278.562,
+            "min": 232.465,
+            "max": 341.137,
+            "fps_mean": 3.8
+          }
+        }
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-10T11:53:10+00:00",
+    "label": "open3d-0.20-windows-native",
+    "notes": "colleague patch (+libusb fix); render heads in-process on Windows, no WSL. graphics fields filled in by hand from a module probe of the same env (profiler then gained Windows DLL detection).. NOTE: taken before the dropped-frame fix - ~70-80% of 1e6 switch frames were all-zero (dropped), which made switch+render look cheaper than it is; compare with record #3.",
+    "git": {
+      "commit": "4a6922c",
+      "branch": "main",
+      "subject": "Add render profiler with permanent JSON history + baseline",
+      "dirty": true,
+      "diff_sha1": "bdac9c37cd"
+    },
+    "system": {
+      "os": "Windows-11-10.0.26300-SP0",
+      "os_system": "Windows",
+      "machine": "AMD64",
+      "machine_id": "9b5d9f79",
+      "python": "3.12.11",
+      "cpu_logical": 64,
+      "windows": {
+        "cpu": "AMD Ryzen Threadripper 9970X 32-Cores",
+        "cores": 32,
+        "threads": 64,
+        "max_mhz": 4000,
+        "gpus": [
+          "USB Mobile Monitor Virtual Display | driver 2.0.0.1",
+          "NVIDIA GeForce RTX 5090 | driver 32.0.16.1088"
+        ],
+        "mem_gb": 127.4,
+        "os": "Microsoft Windows 11 Pro 10.0.26300"
+      },
+      "graphics_env": {},
+      "windows_gfx_dlls": [
+        "vulkan-1.dll",
+        "nvoglv64.dll",
+        "opengl32.dll"
+      ]
+    },
+    "graphics": {
+      "api": "Vulkan (inferred)",
+      "context": "Windows native",
+      "driver_path": "NVIDIA driver (vulkan-1.dll + nvoglv64.dll loaded in-process)",
+      "gl_renderer": null,
+      "device": "NVIDIA GeForce RTX 5090 (inferred)",
+      "open3d": "0.20.0",
+      "init_log": []
+    },
+    "versions": {
+      "numpy": "2.4.2",
+      "open3d": "0.20.0"
+    },
+    "settings": {
+      "size": [
+        960,
+        540
+      ],
+      "runs": 1000,
+      "warmup": 20,
+      "commands": [
+        {
+          "cmd": "SET_POINT_SIZE",
+          "size": 1.3333333333333333
+        },
+        {
+          "cmd": "SET_BACKGROUND",
+          "r": 0.1,
+          "g": 0.1,
+          "b": 0.1
+        },
+        {
+          "cmd": "SET_PROJECTION",
+          "perspective": false
+        },
+        {
+          "cmd": "SET_SHOW_FIELD",
+          "show": false
+        },
+        {
+          "cmd": "SET_FIELD_SCALE",
+          "size": 1
+        },
+        {
+          "cmd": "SET_FIELD_COLOR",
+          "gray": 0.8
+        },
+        {
+          "cmd": "SET_FIELD_LINE_WIDTH",
+          "width": 5
+        },
+        {
+          "cmd": "SET_RENDERING",
+          "msaa": 8,
+          "antialiasing": false,
+          "aa_temporal": false,
+          "ambient_occlusion": false,
+          "ao_ssct": false,
+          "post_processing": true,
+          "shadowing": false,
+          "shadow_type": "PCF"
+        },
+        {
+          "cmd": "SET_POINT_MODIFIER",
+          "mode": "none"
+        },
+        {
+          "cmd": "SET_COLOR_MODE",
+          "mode": "point_id"
+        }
+      ]
+    },
+    "results": [
+      {
+        "points": 10000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 11.145,
+            "median": 11.103,
+            "std": 0.588,
+            "p5": 10.449,
+            "p95": 11.857,
+            "min": 10.116,
+            "max": 24.207,
+            "fps_mean": 89.7
+          },
+          "render_ms_internal": {
+            "mean": 10.84,
+            "median": 10.808,
+            "std": 0.589,
+            "p5": 10.121,
+            "p95": 11.534,
+            "min": 9.805,
+            "max": 23.912,
+            "fps_mean": 92.2
+          }
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 12.203,
+            "median": 12.093,
+            "std": 0.452,
+            "p5": 11.708,
+            "p95": 13.091,
+            "min": 11.357,
+            "max": 14.68,
+            "fps_mean": 81.9
+          },
+          "render_ms_internal": {
+            "mean": 11.879,
+            "median": 11.763,
+            "std": 0.443,
+            "p5": 11.401,
+            "p95": 12.698,
+            "min": 11.071,
+            "max": 14.347,
+            "fps_mean": 84.2
+          }
+        }
+      },
+      {
+        "points": 100000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 11.361,
+            "median": 11.274,
+            "std": 0.395,
+            "p5": 10.912,
+            "p95": 12.047,
+            "min": 10.763,
+            "max": 14.48,
+            "fps_mean": 88
+          },
+          "render_ms_internal": {
+            "mean": 11.055,
+            "median": 10.967,
+            "std": 0.388,
+            "p5": 10.615,
+            "p95": 11.734,
+            "min": 10.466,
+            "max": 14.195,
+            "fps_mean": 90.5
+          }
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 22.819,
+            "median": 22.281,
+            "std": 4.643,
+            "p5": 21.631,
+            "p95": 24.237,
+            "min": 21.28,
+            "max": 109.862,
+            "fps_mean": 43.8
+          },
+          "render_ms_internal": {
+            "mean": 22.441,
+            "median": 21.907,
+            "std": 4.637,
+            "p5": 21.263,
+            "p95": 23.842,
+            "min": 20.922,
+            "max": 109.456,
+            "fps_mean": 44.6
+          }
+        }
+      },
+      {
+        "points": 1000000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 11.666,
+            "median": 11.543,
+            "std": 0.562,
+            "p5": 11.128,
+            "p95": 12.469,
+            "min": 10.9,
+            "max": 19.019,
+            "fps_mean": 85.7
+          },
+          "render_ms_internal": {
+            "mean": 11.357,
+            "median": 11.234,
+            "std": 0.552,
+            "p5": 10.844,
+            "p95": 12.164,
+            "min": 10.616,
+            "max": 18.676,
+            "fps_mean": 88
+          }
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 114.558,
+            "median": 112.526,
+            "std": 4.698,
+            "p5": 110.273,
+            "p95": 124.4,
+            "min": 109.116,
+            "max": 129.62,
+            "fps_mean": 8.7
+          },
+          "render_ms_internal": {
+            "mean": 114.131,
+            "median": 112.123,
+            "std": 4.696,
+            "p5": 109.885,
+            "p95": 124.007,
+            "min": 108.696,
+            "max": 129.208,
+            "fps_mean": 8.8
+          }
+        }
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-10T12:49:59+00:00",
+    "label": "native-0.20-dropped-frame-retry",
+    "notes": "native Windows heads (v3.8.0 WIP); all-zero frames re-rendered in mndv_cli._render_image",
+    "git": {
+      "commit": "4a6922c",
+      "branch": "main",
+      "subject": "Add render profiler with permanent JSON history + baseline",
+      "dirty": true,
+      "diff_sha1": "10a12515b1"
+    },
+    "system": {
+      "os": "Windows-11-10.0.26300-SP0",
+      "os_system": "Windows",
+      "machine": "AMD64",
+      "machine_id": "9b5d9f79",
+      "python": "3.12.11",
+      "cpu_logical": 64,
+      "windows": {
+        "cpu": "AMD Ryzen Threadripper 9970X 32-Cores",
+        "cores": 32,
+        "threads": 64,
+        "max_mhz": 4000,
+        "gpus": [
+          "USB Mobile Monitor Virtual Display | driver 2.0.0.1",
+          "NVIDIA GeForce RTX 5090 | driver 32.0.16.1088"
+        ],
+        "mem_gb": 127.4,
+        "os": "Microsoft Windows 11 Pro 10.0.26300"
+      },
+      "graphics_env": {},
+      "windows_gfx_dlls": [
+        "vulkan-1.dll",
+        "nvoglv64.dll",
+        "opengl32.dll"
+      ]
+    },
+    "graphics": {
+      "api": "Vulkan",
+      "context": "Windows native",
+      "driver_path": null,
+      "gl_renderer": null,
+      "device": null,
+      "open3d": "0.20.0",
+      "init_log": []
+    },
+    "versions": {
+      "numpy": "2.4.2",
+      "open3d": "0.20.0"
+    },
+    "settings": {
+      "size": [
+        960,
+        540
+      ],
+      "runs": 1000,
+      "warmup": 20,
+      "commands": [
+        {
+          "cmd": "SET_POINT_SIZE",
+          "size": 1.3333333333333333
+        },
+        {
+          "cmd": "SET_BACKGROUND",
+          "r": 0.1,
+          "g": 0.1,
+          "b": 0.1
+        },
+        {
+          "cmd": "SET_PROJECTION",
+          "perspective": false
+        },
+        {
+          "cmd": "SET_SHOW_FIELD",
+          "show": false
+        },
+        {
+          "cmd": "SET_FIELD_SCALE",
+          "size": 1
+        },
+        {
+          "cmd": "SET_FIELD_COLOR",
+          "gray": 0.8
+        },
+        {
+          "cmd": "SET_FIELD_LINE_WIDTH",
+          "width": 5
+        },
+        {
+          "cmd": "SET_RENDERING",
+          "msaa": 8,
+          "antialiasing": false,
+          "aa_temporal": false,
+          "ambient_occlusion": false,
+          "ao_ssct": false,
+          "post_processing": true,
+          "shadowing": false,
+          "shadow_type": "PCF"
+        },
+        {
+          "cmd": "SET_POINT_MODIFIER",
+          "mode": "none"
+        },
+        {
+          "cmd": "SET_COLOR_MODE",
+          "mode": "point_id"
+        }
+      ]
+    },
+    "results": [
+      {
+        "points": 10000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 13.984,
+            "median": 13.955,
+            "std": 0.833,
+            "p5": 12.706,
+            "p95": 15.399,
+            "min": 11.608,
+            "max": 18.331,
+            "fps_mean": 71.5
+          },
+          "render_ms_internal": {
+            "mean": 13.641,
+            "median": 13.613,
+            "std": 0.823,
+            "p5": 12.359,
+            "p95": 15.035,
+            "min": 11.295,
+            "max": 18.016,
+            "fps_mean": 73.3
+          },
+          "blank_frames": 0
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 15.193,
+            "median": 15.134,
+            "std": 0.77,
+            "p5": 14.064,
+            "p95": 16.44,
+            "min": 13.21,
+            "max": 21.393,
+            "fps_mean": 65.8
+          },
+          "render_ms_internal": {
+            "mean": 14.844,
+            "median": 14.787,
+            "std": 0.758,
+            "p5": 13.733,
+            "p95": 16.076,
+            "min": 12.911,
+            "max": 20.942,
+            "fps_mean": 67.4
+          },
+          "blank_frames": 0
+        }
+      },
+      {
+        "points": 100000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 14.066,
+            "median": 13.904,
+            "std": 0.932,
+            "p5": 12.84,
+            "p95": 15.802,
+            "min": 12.192,
+            "max": 19.355,
+            "fps_mean": 71.1
+          },
+          "render_ms_internal": {
+            "mean": 13.721,
+            "median": 13.553,
+            "std": 0.919,
+            "p5": 12.516,
+            "p95": 15.438,
+            "min": 11.892,
+            "max": 19.008,
+            "fps_mean": 72.9
+          },
+          "blank_frames": 0
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 29.522,
+            "median": 25.577,
+            "std": 7.171,
+            "p5": 24.36,
+            "p95": 42.585,
+            "min": 23.898,
+            "max": 47.161,
+            "fps_mean": 33.9
+          },
+          "render_ms_internal": {
+            "mean": 29.133,
+            "median": 25.176,
+            "std": 7.173,
+            "p5": 23.975,
+            "p95": 42.206,
+            "min": 23.532,
+            "max": 46.797,
+            "fps_mean": 34.3
+          },
+          "blank_frames": 0
+        }
+      },
+      {
+        "points": 1000000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 14.053,
+            "median": 13.896,
+            "std": 0.851,
+            "p5": 13.052,
+            "p95": 15.439,
+            "min": 12.559,
+            "max": 22.847,
+            "fps_mean": 71.2
+          },
+          "render_ms_internal": {
+            "mean": 13.711,
+            "median": 13.557,
+            "std": 0.84,
+            "p5": 12.732,
+            "p95": 15.076,
+            "min": 12.245,
+            "max": 22.469,
+            "fps_mean": 72.9
+          },
+          "blank_frames": 0
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 137.801,
+            "median": 134.973,
+            "std": 5.795,
+            "p5": 132.12,
+            "p95": 148.219,
+            "min": 130.232,
+            "max": 158.655,
+            "fps_mean": 7.3
+          },
+          "render_ms_internal": {
+            "mean": 137.405,
+            "median": 134.585,
+            "std": 5.792,
+            "p5": 131.727,
+            "p95": 147.784,
+            "min": 129.727,
+            "max": 158.221,
+            "fps_mean": 7.3
+          },
+          "blank_frames": 0
+        }
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-10T14:08:17+00:00",
+    "label": "native-0.20-update-geometry",
+    "notes": "v3.8.0 WIP: in-place update_geometry when point count unchanged; dropped-frame retry max 7 (run before the last-valid-image fallback existed: 185 zero frames reached the host in the 1M +field benchmark)",
+    "git": {
+      "commit": "4a6922c",
+      "branch": "main",
+      "subject": "Add render profiler with permanent JSON history + baseline",
+      "dirty": true,
+      "diff_sha1": "db98749cc9"
+    },
+    "system": {
+      "os": "Windows-11-10.0.26300-SP0",
+      "os_system": "Windows",
+      "machine": "AMD64",
+      "machine_id": "9b5d9f79",
+      "python": "3.12.11",
+      "cpu_logical": 64,
+      "windows": {
+        "cpu": "AMD Ryzen Threadripper 9970X 32-Cores",
+        "cores": 32,
+        "threads": 64,
+        "max_mhz": 4000,
+        "gpus": [
+          "USB Mobile Monitor Virtual Display | driver 2.0.0.1",
+          "NVIDIA GeForce RTX 5090 | driver 32.0.16.1088"
+        ],
+        "mem_gb": 127.4,
+        "os": "Microsoft Windows 11 Pro 10.0.26300"
+      },
+      "graphics_env": {},
+      "windows_gfx_dlls": [
+        "vulkan-1.dll",
+        "nvoglv64.dll",
+        "opengl32.dll"
+      ]
+    },
+    "graphics": {
+      "api": "Vulkan",
+      "context": "Windows native",
+      "driver_path": null,
+      "gl_renderer": null,
+      "device": null,
+      "open3d": "0.20.0",
+      "init_log": []
+    },
+    "versions": {
+      "numpy": "2.4.2",
+      "open3d": "0.20.0"
+    },
+    "settings": {
+      "size": [
+        960,
+        540
+      ],
+      "runs": 1000,
+      "warmup": 20,
+      "commands": [
+        {
+          "cmd": "SET_POINT_SIZE",
+          "size": 1.3333333333333333
+        },
+        {
+          "cmd": "SET_BACKGROUND",
+          "r": 0.1,
+          "g": 0.1,
+          "b": 0.1
+        },
+        {
+          "cmd": "SET_PROJECTION",
+          "perspective": false
+        },
+        {
+          "cmd": "SET_SHOW_FIELD",
+          "show": false
+        },
+        {
+          "cmd": "SET_FIELD_SCALE",
+          "size": 1
+        },
+        {
+          "cmd": "SET_FIELD_COLOR",
+          "gray": 0.8
+        },
+        {
+          "cmd": "SET_FIELD_LINE_WIDTH",
+          "width": 5
+        },
+        {
+          "cmd": "SET_RENDERING",
+          "msaa": 8,
+          "antialiasing": false,
+          "aa_temporal": false,
+          "ambient_occlusion": false,
+          "ao_ssct": false,
+          "post_processing": true,
+          "shadowing": false,
+          "shadow_type": "PCF"
+        },
+        {
+          "cmd": "SET_POINT_MODIFIER",
+          "mode": "none"
+        },
+        {
+          "cmd": "SET_COLOR_MODE",
+          "mode": "point_id"
+        }
+      ]
+    },
+    "results": [
+      {
+        "points": 10000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 14.04,
+            "median": 13.893,
+            "std": 0.893,
+            "p5": 12.902,
+            "p95": 15.542,
+            "min": 12.101,
+            "max": 20.686,
+            "fps_mean": 71.2
+          },
+          "render_ms_internal": {
+            "mean": 13.679,
+            "median": 13.544,
+            "std": 0.875,
+            "p5": 12.571,
+            "p95": 15.139,
+            "min": 11.769,
+            "max": 20.282,
+            "fps_mean": 73.1
+          },
+          "blank_frames": 0
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 14.39,
+            "median": 14.248,
+            "std": 0.914,
+            "p5": 13.257,
+            "p95": 15.946,
+            "min": 12.577,
+            "max": 21.393,
+            "fps_mean": 69.5
+          },
+          "render_ms_internal": {
+            "mean": 14.022,
+            "median": 13.89,
+            "std": 0.9,
+            "p5": 12.899,
+            "p95": 15.52,
+            "min": 12.255,
+            "max": 21.004,
+            "fps_mean": 71.3
+          },
+          "blank_frames": 0
+        },
+        "switch_render_field": {
+          "wall_ms": {
+            "mean": 25.161,
+            "median": 23.486,
+            "std": 4.913,
+            "p5": 21.586,
+            "p95": 37.503,
+            "min": 20.839,
+            "max": 50.041,
+            "fps_mean": 39.7
+          },
+          "render_ms_internal": {
+            "mean": 24.774,
+            "median": 23.074,
+            "std": 4.908,
+            "p5": 21.219,
+            "p95": 37.15,
+            "min": 20.514,
+            "max": 49.612,
+            "fps_mean": 40.4
+          },
+          "blank_frames": 0
+        }
+      },
+      {
+        "points": 100000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 14.216,
+            "median": 14.1,
+            "std": 0.85,
+            "p5": 13.125,
+            "p95": 15.794,
+            "min": 12.594,
+            "max": 19.402,
+            "fps_mean": 70.3
+          },
+          "render_ms_internal": {
+            "mean": 13.849,
+            "median": 13.731,
+            "std": 0.833,
+            "p5": 12.768,
+            "p95": 15.392,
+            "min": 12.274,
+            "max": 19.061,
+            "fps_mean": 72.2
+          },
+          "blank_frames": 0
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 17.156,
+            "median": 16.981,
+            "std": 1.039,
+            "p5": 15.851,
+            "p95": 18.978,
+            "min": 15.192,
+            "max": 24.673,
+            "fps_mean": 58.3
+          },
+          "render_ms_internal": {
+            "mean": 16.776,
+            "median": 16.596,
+            "std": 1.023,
+            "p5": 15.504,
+            "p95": 18.566,
+            "min": 14.872,
+            "max": 24.255,
+            "fps_mean": 59.6
+          },
+          "blank_frames": 0
+        },
+        "switch_render_field": {
+          "wall_ms": {
+            "mean": 147.393,
+            "median": 143.779,
+            "std": 11.503,
+            "p5": 136.252,
+            "p95": 171.632,
+            "min": 127.926,
+            "max": 211.006,
+            "fps_mean": 6.8
+          },
+          "render_ms_internal": {
+            "mean": 146.988,
+            "median": 143.389,
+            "std": 11.496,
+            "p5": 135.872,
+            "p95": 171.26,
+            "min": 127.505,
+            "max": 210.574,
+            "fps_mean": 6.8
+          },
+          "blank_frames": 0
+        }
+      },
+      {
+        "points": 1000000,
+        "image_nonblank": true,
+        "render": {
+          "wall_ms": {
+            "mean": 14.384,
+            "median": 14.276,
+            "std": 0.983,
+            "p5": 13.214,
+            "p95": 15.815,
+            "min": 12.626,
+            "max": 24.896,
+            "fps_mean": 69.5
+          },
+          "render_ms_internal": {
+            "mean": 14.008,
+            "median": 13.901,
+            "std": 0.971,
+            "p5": 12.874,
+            "p95": 15.399,
+            "min": 12.268,
+            "max": 24.521,
+            "fps_mean": 71.4
+          },
+          "blank_frames": 0
+        },
+        "switch_render": {
+          "wall_ms": {
+            "mean": 55.22,
+            "median": 54.701,
+            "std": 2.27,
+            "p5": 52.767,
+            "p95": 59.941,
+            "min": 51.603,
+            "max": 69.305,
+            "fps_mean": 18.1
+          },
+          "render_ms_internal": {
+            "mean": 54.815,
+            "median": 54.299,
+            "std": 2.26,
+            "p5": 52.389,
+            "p95": 59.51,
+            "min": 51.245,
+            "max": 68.917,
+            "fps_mean": 18.2
+          },
+          "blank_frames": 0
+        },
+        "switch_render_field": {
+          "wall_ms": {
+            "mean": 1366.572,
+            "median": 1336.284,
+            "std": 169.865,
+            "p5": 1153.881,
+            "p95": 1727.816,
+            "min": 1068.343,
+            "max": 2213.406,
+            "fps_mean": 0.7
+          },
+          "render_ms_internal": {
+            "mean": 1366.164,
+            "median": 1335.882,
+            "std": 169.847,
+            "p5": 1153.114,
+            "p95": 1727.317,
+            "min": 1067.98,
+            "max": 2213.002,
+            "fps_mean": 0.7
+          },
+          "blank_frames": 185
+        }
+      }
+    ]
   }
 ]

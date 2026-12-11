@@ -20,12 +20,12 @@
 | `SET_POINT_MODIFIER` | `mode` (str: `'none'` \| `'sub_layer0'` \| `'swap'`) | Apply per-point modifier at render time. `'sub_layer0'`: subtract layer-0 position from each point. `'swap'`: render the stored `'force'` field as point positions and the original positions as the arrows (literal coords ↔ field swap; bypasses the field selector — original xyz becomes the rendered arrows) |
 | `SET_FIELD_MODIFIER` | `mode` (str: field key, e.g. `'force'` \| `'force_max1'` \| `'link_layers'` \| `'link_sequence'`) | Select active vector field by key. `'force'` = stored model output field; `'force_max1'` = `'force'` divided by the per-head max norm (frame-invariant — the field's 3rd component carries complementary-depth `uvz`, so `\|[u,v,uvz]\|` equals the full Nd norm and survives datatour rotation); `'link_layers'` = `R[l+1] − R[l]` per point (last layer → zero); `'link_sequence'` = `R[s+1] − R[s]` per point (last seq pos → zero). Future: keys driven by named-field dict from ds generation |
 | `SET_SHOW_FIELD` | `show` (bool) | Toggle vector field display |
-| `SET_FIELD_SCALE` | `scale` (float) | Set field vector line length |
+| `SET_FIELD_SCALE` | `size` (float) | Set field vector line length multiplier (UI: log slider, 3.16e-5 .. 631x, default 1x) |
 | `SET_FIELD_COLOR` | `color` (float 0-1, grayscale) | Set field vector line color |
 | `SET_FIELD_LINE_WIDTH` | `width` (float) | Set field vector line width |
-| `SET_PARALLAX` | `scale` (float, ~[-0.1, +0.1]) | Stereo parallax scale (shared by both views). Shifts projected x by depth: `x' = x + eye·scale·(z − z0)`, `z0 = 0` |
+| `SET_PARALLAX` | `scale` (float, ~[-0.1, +0.1]) | Stereo parallax scale (shared by both views). Shifts projected x by depth: `x' = x + eye·scale·(z − z0)`, `z0 = 0`; field arrow tips are shifted by their own rendered depth (`z + f_z·field_scale`). UI default −0.017 in stereo, 0 otherwise |
 | `SET_PARALLAX_EYE` | `eye` (int: `-1` \| `+1` \| `0`) | Set this view's stereo eye (left/right/off). Host sends `-1`/`+1` to the two views of a 1-head dataset loaded as stereo; `0` = normal (no parallax) |
-| `SET_RENDERING` | `msaa`, `aa`, `ao`, `shadows`, `post` | Configure rendering quality options |
+| `SET_RENDERING` | `msaa`, `antialiasing`, `aa_temporal`, `ambient_occlusion`, `ao_ssct`, `post_processing`, `shadowing`, `shadow_type` | Configure rendering quality options. The host always sends `post_processing`, `aa_temporal`, `ambient_occlusion`, `ao_ssct`, `shadowing` = false (v3.8.0: PP alters data colours; points are unlit) |
 | `QUERY_POINT` | `x`, `y` (int, pixel coords) | Query point index at location via ID map |
 | `RESIZE` | `width`, `height` (int) | Resize render buffer |
 | `RENDER` | — | Request rendered image |

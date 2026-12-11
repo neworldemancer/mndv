@@ -5,16 +5,20 @@ This page explains what the installers do, how to do it by hand, and how to fix 
 
 ## How it fits together
 
-| Component | Windows | macOS / Linux |
-|-----------|---------|---------------|
-| Qt host UI (`mndv.py`) + display clients | Windows, `.venv` | native, `.venv` |
-| Open3D render heads (`mndv_cli.py`) | **WSL**, `.venv-wsl` (spawned via `mndv_cli_starter.sh`) | native, same `.venv` |
+All platforms run the same way, natively, from one environment `.venv`:
 
-- One dependency list for all: `pyproject.toml` + `uv.lock` (Python 3.12, uv-managed interpreter).
-- On Windows the same checkout is used from both sides (WSL sees it under `/mnt/c/...`), so the two
-  environments live side by side: Windows owns `.venv`, WSL owns `.venv-wsl`
-  (via `UV_PROJECT_ENVIRONMENT=.venv-wsl`, set by `install.sh` / `mndv.sh` when they detect WSL).
-- Why WSL on Windows: the Open3D Windows wheels lack the offscreen (EGL headless) renderer.
+| Process | What | Count |
+|---------|------|-------|
+| Qt host UI (`mndv.py`) | window, controls, ZMQ server on `127.0.0.1` | 1 |
+| Render heads (`mndv_cli.py`) | Open3D offscreen renderer, sends images to the host | 1 per viewport |
+| Display clients (`display_client.py`) | sample inspection windows | per `mndv_config.yml` |
+
+- One dependency list for all: `pyproject.toml` + `uv.lock` (Python 3.12, uv-managed interpreter, Open3D 0.20).
+- Each head is its own process: no GIL contention between heads, Open3D runs one rendering engine per process,
+  and a renderer crash cannot take down the UI. (On Windows Open3D also cannot be loaded into a process that
+  already imported PyQt6 — the heads never import Qt.)
+- Open3D 0.20 renders offscreen natively everywhere: Windows (Vulkan/OpenGL on the GPU driver), macOS (Metal),
+  Linux (Vulkan; Mesa's lavapipe as software fallback). Earlier versions needed WSL on Windows — no longer.
 - `pyproject.toml` sets `python-preference = "only-managed"`: uv always uses its own Python build.
   A conda or system interpreter can break the PyQt6 / Open3D wheels (e.g. conda's DLL search path on Windows).
 
@@ -22,30 +26,25 @@ This page explains what the installers do, how to do it by hand, and how to fix 
 
 **`install.bat`** (Windows):
 1. installs uv if missing (`%USERPROFILE%\.local\bin`);
-2. removes a stale Linux-layout `.venv` (left from the pre-v3.7.15 layout where WSL used `.venv`);
-3. `uv sync` → `.venv`, then `mndv_check.py --host`;
-4. checks WSL is usable and runs `install.sh` inside WSL.
+2. removes a stale Linux-layout `.venv` left from the old WSL setup (and notes that `.venv-wsl` can be deleted);
+3. `uv sync` → `.venv`, then `mndv_check.py --host --render`.
 
-**`install.sh`** (macOS / Linux / WSL):
+**`install.sh`** (macOS / Linux):
 1. installs uv if missing (`~/.local/bin`);
-2. Linux: apt-installs missing `libgomp1 libegl1 libgl1 libgl1-mesa-dri` (+ `libxcb-cursor0` for Qt on desktop Linux);
-   other distros get a warning listing the equivalents;
-3. WSL: selects `.venv-wsl`, warns if `/etc/wsl.conf` lacks the `metadata` mount option;
-4. `uv sync`, then `mndv_check.py` (`--render` in WSL, `--host --render` elsewhere).
+2. macOS: `brew install libusb` if missing (the Open3D 0.20 wheel links Homebrew's libusb);
+   Linux: apt-installs missing `libgomp1 libusb-1.0-0 libegl1 libgl1 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
+   libxcb-cursor0`; other distros get a warning listing the equivalents;
+3. `uv sync`, then `mndv_check.py --host --render`.
 
-Both are idempotent: re-run them after `git pull` to bring the environments in line with `uv.lock`.
+Both are idempotent: re-run them after `git pull` to bring the environment in line with `uv.lock`.
 
 ## Manual setup
 
 ```bash
-# any OS, in the repo root (install uv: https://docs.astral.sh/uv/getting-started/installation/)
+# in the repo root (install uv: https://docs.astral.sh/uv/getting-started/installation/)
 uv sync
 uv run python mndv_check.py          # --host / --render to check one side only
 uv run python mndv.py
-
-# Windows: additionally, inside WSL, in the same directory
-UV_PROJECT_ENVIRONMENT=.venv-wsl uv sync
-UV_PROJECT_ENVIRONMENT=.venv-wsl uv run python mndv_check.py --render
 ```
 
 ## Legacy conda setup (optional)
@@ -71,21 +70,26 @@ uv run --project envs/torch python -c "import torch; print(torch.__version__, to
 
 | Symptom | Fix |
 |---------|-----|
-| `install.bat`: "WSL with a Linux distribution is required" | Admin terminal: `wsl --install -d Ubuntu-24.04`, reboot, open Ubuntu once, re-run |
 | `uv` not found right after installing it | Open a new terminal (PATH update) and re-run the installer |
 | `DLL load failed while importing QtWidgets` | Env built on a conda/system Python: delete `.venv` and re-run the installer |
-| Render self-check `FAIL` / segfault on Linux | Install OpenGL/EGL + Mesa drivers (`libegl1 libgl1 libgl1-mesa-dri`), re-run |
-| `libEGL warning: DRI3 error` in WSL | Harmless |
-| Viewports stay blank on Windows | Check `logs/host.log`, `logs/client_<id>.log` and `logs/client_<id>.out` (raw output, incl. starter errors); re-run `install.bat` (creates `.venv-wsl`) |
-| WSL venv creation / permission errors on `/mnt/c` | Add to `/etc/wsl.conf`: `[automount]` `options = "metadata,umask=22,fmask=11"`, then `wsl --shutdown` |
+| Windows: `DLL load failed while importing pybind` (Open3D) | Open3D was imported after PyQt6 in the same process — import it first, or keep it in a separate process |
+| macOS: `import open3d` fails with `Library not loaded: …/libusb-1.0.0.dylib` | `brew install libusb`; `install.sh` does this |
+| Linux: `ImportError: libusb-1.0.so.0` | `sudo apt-get install libusb-1.0-0`; `install.sh` does this |
+| Linux: render self-check `FAIL` | Install Vulkan + Mesa (`libvulkan1 mesa-vulkan-drivers`) and the GPU vendor's Vulkan driver, re-run |
+| Linux: slow rendering | Check `logs/client_<id>.out` for `llvmpipe`: Open3D found no GPU Vulkan driver and renders on the CPU |
+| Viewports stay blank | Check `logs/host.log`, `logs/client_<id>.log` and `logs/client_<id>.out` (raw output of each head) |
+| Windows: occasional `Dropped frame re-rendered` in `logs/client_<id>.log` | Known Open3D 0.20 / Vulkan bug ([#7646](https://github.com/isl-org/Open3D/issues/7646)); the head re-renders (≤7×) or shows the previous frame. ~1-5% of renders, harmless — see `docs/profiling.md` |
+| Head died, `More than 32 timers are not supported.` in `logs/client_<id>.out` | Fixed in v3.8.0 (old renderers are freed on resize); update |
 | Port conflict | Host auto-increments the port (5555 → 5556 → …); see `logs/` |
+| Left over from the WSL era | `.venv-wsl/` is unused — delete it |
 
 ## Tested
 
 | Platform | Status |
 |----------|--------|
-| Windows 11 + WSL2 Ubuntu 24.04 (NVIDIA) | ✓ install + self-check + head spawn (Dec 2026) |
-| Linux (native spawn path, exercised inside WSL) | ✓ head spawn + render |
-| macOS (Apple Silicon) | **untested** — Open3D offscreen rendering on macOS to be verified |
+| Windows 11 (NVIDIA RTX 5090) | ✓ install + self-check + host → 16 native heads, interactive sessions incl. resizes (Dec 2026, Open3D 0.20) |
+| macOS (Apple Silicon) | ✓ `install.sh` + self-check + render client smoke test (Dec 2026, Open3D 0.20 / Metal); full GUI run to verify |
+| Linux | install path updated for 0.20 (Vulkan); not yet re-tested on a native Linux GPU machine |
 
-Main packages (from `uv.lock`): Python 3.12, NumPy 2.x, Open3D 0.19.0, PyQt6 6.x, pyzmq 27.x, datatour 0.2.10.
+Main packages (from `uv.lock`): Python 3.12, NumPy 2.x, Open3D 0.20.0, PyQt6 6.x, pyzmq 27.x, datatour 0.2.10.
+Render performance per machine/setup: `profiling/render_profile.json` (see `docs/profiling.md`).

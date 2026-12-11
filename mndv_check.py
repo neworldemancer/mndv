@@ -5,10 +5,9 @@
 """
 import argparse
 import importlib
-import os
 import sys
 
-_keep_alive = []  # Open3D crashes when an OffscreenRenderer is destroyed (see mndv_cli.py)
+_keep_alive = []  # keep the renderer until hard_exit (older Open3D crashed when one was destroyed; see mndv_cli.py)
 
 
 def check_host():
@@ -49,10 +48,12 @@ def main():
         a.host = a.render = True
     print(f"mNDV self-check, Python {sys.version.split()[0]} on {sys.platform}")
     try:
-        if a.host:
-            check_host()
+        # Render first: on Windows, Open3D 0.20 fails to load ("DLL initialization routine failed")
+        # once PyQt6 is imported in the same process. Render heads never import Qt.
         if a.render:
             check_render()
+        if a.host:
+            check_host()
     except Exception as e:
         print(f"  FAIL {type(e).__name__}: {e}")
         return 1
@@ -62,5 +63,5 @@ def main():
 
 if __name__ == '__main__':
     code = main()
-    sys.stdout.flush()
-    os._exit(code)  # skip interpreter teardown (Open3D renderer destructor segfaults)
+    from mndv_cli_utils import hard_exit
+    hard_exit(code)  # skip interpreter teardown (Open3D renderer destructor segfaults; Windows exit code)

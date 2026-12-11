@@ -6,6 +6,7 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
+| v3.8.0  | 2026-12-10 | **Native everywhere** — Open3D 0.20, render heads as local processes on Windows/macOS/Linux; WSL removed; profiler |
 | v3.7.15 | 2026-12-09 | **One-script install per OS** — `install.bat` (Win host `.venv` + WSL `.venv-wsl`) / `install.sh` (macOS/Linux/WSL), uv-only (`pyproject.toml` + `uv.lock` with full deps), `mndv_check.py` self-check; render heads spawn natively on macOS/Linux |
 | v3.7.14 | 2026-06-12 | **Stereo parallax** — load a 1-head dataset as 2 viewports; depth-dependent horizontal shift `x' = x + eye·scale·(z−z0)` per eye, Display-tab `Parallax` slider (−0.1..+0.1). `DatasetDialog` stereo checkbox (1-head only); host display-vs-data head mapping; `SET_PARALLAX` / `SET_PARALLAX_EYE` |
 | v3.7.13 | 2026-06-11 | **Generate Examples** button + `example_datasets.py`: canonical `datatour` shapes as `<name>_<N>D_<H>H` datasets (4 scaled layers, ~10° rotation field, distance charge); `build_frames(rot_seed=...)` for identical per-head projections |
@@ -27,9 +28,79 @@ All notable changes to NDV Display (Native-Dimensional Visualizer) are documente
 
 ---
 
-## [Unreleased]
+## [v3.8.0] - unreleased (in progress, Dec 2026)
+
+**Native everywhere — WSL removed.** Open3D 0.20 renders offscreen natively on Windows, so render heads now run
+as local processes on every OS, from the one `.venv`.
+
+### Changed
+- Upgraded to **Open3D 0.20** (colleague's patch `mndv-open3d-0.20-macos.patch`):
+  - macOS: render heads / `mndv_check.py --render` failed with "EGL Headless is not supported on this platform"
+    (0.19's `OffscreenRenderer` forced EGL headless, Linux-only); 0.20 renders via Metal. `install.sh` runs
+    `brew install libusb` on macOS (the 0.20 wheel links Homebrew's libusb).
+  - Linux: 0.20 renders headless via Vulkan (the EGL path is gone); `install.sh` apt-installs
+    `libusb-1.0-0 libvulkan1 mesa-vulkan-drivers` (libusb: the Linux wheel links it too).
+  - Perspective camera used `near = -1e6`, `far = 1e6` (invalid; Filament silently fell back, 0.20 raises).
+    Perspective now uses `near/far = distance · 1e-3 / 1e3`; ortho keeps the wide range.
+- **Windows render heads run natively** (`sys.executable mndv_cli.py`, one process per head), no WSL:
+  removed `mndv_cli_starter.sh`, `.venv-wsl`, WSL IP detection (`get_wsl_host_ip`) and path translation
+  (`to_wsl_path`). Heads register in ~4 s (was ~11 s via WSL).
+- `install.bat`: 2 steps (uv, `uv sync` + `mndv_check.py --host --render`); `install.sh`: macOS + Linux only.
+- ZMQ host binds `127.0.0.1` instead of all interfaces (all clients are local now).
+- `mndv_check.py`: runs the render check before importing PyQt6 — on Windows Open3D 0.20 fails to load
+  ("DLL initialization routine failed") in a process that already imported PyQt6. Heads never import Qt.
+- **Black-frame flicker — temporary workaround** (Windows, Open3D 0.20 / Vulkan): `render_to_image()`
+  intermittently returns an all-zero image (not even the background), depending on wall-clock time since the previous
+  render (idle >~300 ms, sooner after a geometry change; busy CPU makes it worse) and scene size (1M points).
+  Reported upstream: https://github.com/isl-org/Open3D/issues/7646 (plain-Open3D repro). `mndv_cli._render_image`
+  re-renders up to 7 times, then shows the last valid image; the point-picking ID map returns "no point" instead
+  (a zero image would decode as point 0). Counters `_dropped_frames` / `_failed_frames`; warning logged on fallback.
+  Measured: usually 1 retry; with 1M points + field arrows up to 16, so ~25% of those switches show the previous frame.
+  **Decision: stay on 0.20.** In real 16-head sessions ~1-5% of renders drop and all recover in <=3 retries
+  (`profiling/dropped_frames_report.json`), so it is not critical for operation; remove the workaround once #7646 is fixed.
+- **In-place point updates**: when the point count is unchanged (frame switch, colour mode, parallax), the head
+  rewrites the GPU vertex buffers via `scene.update_geometry` instead of remove + add (`self.cloud` is now an
+  `o3d.t.geometry.PointCloud`, float32). Frame switch + render at 1M points: 138 → 55 ms. Mask/subset changes
+  (different count) still re-add. Filament uploads from our arrays without copying, so they are kept alive until
+  the next render (`_pending_uploads`), otherwise the head crashes.
+- **Heads died after ~8 resizes** (Open3D 0.20 / Vulkan): each live `OffscreenRenderer` holds 4 of Filament's 32
+  per-process GPU timer queries; resize stashed old renderers (`renderers_old`, because deleting crashed older
+  Open3D), so the 9th renderer aborted the head ("More than 32 timers are not supported." in `logs/client_N.out`),
+  freezing its viewport and missing QUIT. Resize now frees the old renderer (`clear_geometry` + drop + `gc.collect`);
+  safe on 0.20 (30 create/delete cycles; 16 concurrent heads × 20 resizes, all frames good). The stash lines are
+  kept commented out in `_initialize_renderer` for a possible return to 0.19.
+- **Post-processing removed from the UI (always off); Antialiasing on by default** (View tab; profiler mirrors it).
+  PP's tone mapping keeps white below 255 and its dithering adds ~230 grey levels of frame-varying noise, i.e. it
+  alters the data colours; the points are unlit, so its lighting effects have nothing to act on. The controls that
+  only work with PP (Temporal AA, Ambient Occlusion, SSCT) were removed too, and so were Shadows + shadow type (the
+  points are unlit: PCF/VSM shadows give pixel-identical images); the host sends them all as false, the head still
+  accepts the fields. Measured on 0.20 at MSAA x8: with PP off, MSAA edge coverage applies only with AA on (9 grey
+  levels vs 2 without); FXAA and Temporal AA change nothing (identical images). Checkbox renamed "Antialiasing".
+  View tab's Rendering group is now just MSAA + Antialiasing.
+- **Stereo parallax default −0.017** when a 1-head dataset is loaded as stereo (double-click resets to it); the
+  slider is set to 0 and disabled otherwise (it was 0 everywhere).
+- **Field scale range ×10 on both ends**: log slider now 3.16e-5 .. 631x (was 3.16e-4 .. 63x), default still 1x.
+- Display tab is scrollable (vertical scrollbar when the controls don't fit), like the Filter tab's label list.
+- `hard_exit()` (`mndv_cli_utils`) for the check, heads and profiler: skips interpreter teardown (Open3D
+  renderer destructor) and keeps the real exit code on Windows (Open3D 0.20 turned `os._exit(0)` into 127).
+
+### Fixed
+- **Stereo parallax on field arrows**: arrow tips were shifted by the depth of their base point, not their own, so
+  arrows were drawn with the wrong stereo disparity (error `eye·parallax·f_z·field_scale`, growing with Field Scale).
+  Tips now get the shift for their rendered depth `z + f_z·field_scale` (verified to float32 precision for both eyes,
+  field scale 1e-3 .. 50).
+
+### Performance (`profiling/render_profile.json`, RTX 5090, 960x540, mean of 1000)
+| Setup | render 1e4 / 1e5 / 1e6 pts | switch+render 1e6 |
+|-------|----------------------------|-------------------|
+| 0.19, WSL, OpenGL via Mesa d3d12 (v3.7.15) | 21 / 22 / 22 ms | 158 ms |
+| 0.20, WSL, Vulkan → llvmpipe (software) | 19 / 31 / 161 ms | 266 ms |
+| **0.20, native Windows** | **11 / 11 / 12 ms** | **115 ms** |
 
 ### Added
+- `profiling/dropped_frames_report.json`: dropped-frame stats from real 16-head sessions (per head: renders,
+  recovered drops, retry histogram, fallbacks). 2026-12-11: 1.05% (run with resizes) to ~4.6% (autoplay run) of
+  renders dropped, all recovered in <=3 retries, none reached the host.
 - `profiling/profile_render.py`: render-head benchmark (static render; frame switch + render; optional field),
   1000 runs per point count, appends system/GPU/graphics-path/git info + timing stats to
   `profiling/render_profile.json`; `--report` compares records. Docs: `docs/profiling.md`.

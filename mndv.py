@@ -2,7 +2,7 @@
 NDV Display is built as a Qt ZMQ Host for Open3D based Render Clients.
 
 Acts as ZMQ ROUTER server on port 5555.
-Spawns WSL client processes and manages dynamic viewport grid.
+Spawns Open3D render-head processes (local, all platforms) and manages the viewport grid.
 """
 
 import sys
@@ -29,7 +29,7 @@ import traceback
 
 from mndv_utils import ThrottledSender, AutoFPSController
 from mndv_widgets import SliderWidget
-from mndv_zmq import ZMQHostThread, get_wsl_host_ip, to_wsl_path
+from mndv_zmq import ZMQHostThread
 
 
 def load_config(config_path=None):
@@ -137,7 +137,7 @@ LOG_DIR = SCRIPT_DIR / "logs"
 def _child_output(name):
     """Open logs/<name>.out for a child's stdout+stderr (keeps the host terminal quiet).
 
-    Catches what the child's own logger can't: native warnings, crashes, starter errors.
+    Catches what the child's own logger can't: native warnings, crashes, startup errors.
     The caller closes its handle right after Popen (the child keeps its own copy).
     """
     LOG_DIR.mkdir(exist_ok=True)
@@ -632,18 +632,8 @@ class MainWindow(QMainWindow):
         self.initial_width = 100  # some dummy size, should be never used
         self.initial_height = 100
 
-        # Render-head processes (WSL on Windows, native on macOS/Linux)
-        self.wsl_processes = []
-        self.wsl_host_ip = None
-        self.wsl_script_dir = None
-        if sys.platform == 'win32':
-            self.wsl_script_dir = to_wsl_path(SCRIPT_DIR)
-            log.info(f" WSL script dir: {self.wsl_script_dir}")
-            try:
-                self.wsl_host_ip = get_wsl_host_ip()
-                log.info(f" Detected WSL host IP: {self.wsl_host_ip}")
-            except RuntimeError:
-                log.info(" No WSL adapter IP found; WSL heads will use localhost (mirrored networking).")
+        # Render-head processes (mndv_cli.py, run locally in this Python env)
+        self.head_processes = []
 
         # Data
         self.xyzsc_list = []
@@ -796,9 +786,9 @@ class MainWindow(QMainWindow):
         log.info(f" Rebuilding: {self.num_clients} -> {num_heads} heads")
 
         # Kill excess clients if shrinking
-        while len(self.wsl_processes) > num_heads:
-            proc = self.wsl_processes.pop()
-            killed_id = len(self.wsl_processes)
+        while len(self.head_processes) > num_heads:
+            proc = self.head_processes.pop()
+            killed_id = len(self.head_processes)
             log.info(f" Killing excess client {killed_id}")
             # Send QUIT command before terminating
             self.zmq_thread.send_command(killed_id, {'cmd': 'QUIT'})
@@ -860,7 +850,7 @@ class MainWindow(QMainWindow):
             self.grid_layout.setColumnStretch(c, 1)
 
         # Spawn additional clients if growing
-        old_count = len(self.wsl_processes)
+        old_count = len(self.head_processes)
         self.num_clients = num_heads
 
         # wait to let viewports initialize
@@ -874,35 +864,30 @@ class MainWindow(QMainWindow):
             self.initial_height = vp.render_height
 
         for i in range(old_count, num_heads):
+            # Render head: Open3D offscreen renderer in the host's own Python env (all platforms)
+            cmd = [
+                sys.executable, str(SCRIPT_DIR / "mndv_cli.py"),
+                "--id", str(i), "--width", str(self.initial_width),
+                "--height", str(self.initial_height),
+                "--host", "127.0.0.1", "--port", str(self.port),
+            ]
+            popen_kw = dict(cwd=str(SCRIPT_DIR))
             if sys.platform == 'win32':
-                # Open3D offscreen rendering needs Linux: run the head in WSL
-                cmd = [
-                    "wsl", "bash", f"{self.wsl_script_dir}/mndv_cli_starter.sh",
-                    str(i), str(self.initial_width), str(self.initial_height),
-                    self.wsl_host_ip or "localhost", str(self.port),
-                ]
-                popen_kw = dict(creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+                popen_kw['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP
             else:
-                # macOS / Linux: run the head natively in the host's Python env
-                cmd = [
-                    sys.executable, str(SCRIPT_DIR / "mndv_cli.py"),
-                    "--id", str(i), "--width", str(self.initial_width),
-                    "--height", str(self.initial_height),
-                    "--host", "127.0.0.1", "--port", str(self.port),
-                ]
-                popen_kw = dict(cwd=str(SCRIPT_DIR), start_new_session=True)
+                popen_kw['start_new_session'] = True
             log.info(f" Starting client {i}: {' '.join(cmd)}")
 
             out = _child_output(f"client_{i}")  # stdout+stderr -> logs/client_{i}.out
             proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, **popen_kw)
             out.close()
             proc.out_path = out.name
-            self.wsl_processes.append(proc)
+            self.head_processes.append(proc)
             time.sleep(0.5)  # Stagger startups
             if proc.poll() is not None:
                 log.error(f" Client {i} failed to start (exit {proc.returncode}). Output:\n{_read_child_output(proc)}")
 
-        log.info(f" Now have {len(self.wsl_processes)} clients, {len(self.viewports)} viewports")
+        log.info(f" Now have {len(self.head_processes)} clients, {len(self.viewports)} viewports")
         
         # Initialize or update AutoFPSController
         if num_heads > 0:
@@ -1092,12 +1077,15 @@ class MainWindow(QMainWindow):
             'cmd': 'SET_RENDERING',
             'msaa': msaa,
             'antialiasing': self.aa_checkbox.isChecked(),
-            'aa_temporal': self.aa_temporal_checkbox.isChecked(),
-            'ambient_occlusion': self.ao_checkbox.isChecked(),
-            'ao_ssct': self.ao_ssct_checkbox.isChecked(),
-            'post_processing': self.postproc_checkbox.isChecked(),
-            'shadowing': self.shadow_checkbox.isChecked(),
-            'shadow_type': self.shadow_type_combo.currentText()
+            # Post-processing (and everything that needs it: temporal AA, ambient occlusion) and shadows are off:
+            # its tone mapping and dithering alter the data colours, and the points are unlit. The head still
+            # accepts these fields.
+            'aa_temporal': False,
+            'ambient_occlusion': False,
+            'ao_ssct': False,
+            'post_processing': False,
+            'shadowing': False,   # unlit points: shadows change nothing (measured)
+            'shadow_type': 'PCF',
         }
 
     # =========================================================================
@@ -1479,6 +1467,7 @@ class MainWindow(QMainWindow):
         # Stereo parallax — enabled only when a 1-head dataset is loaded as 2 views.
         self.parallax_widget = SliderWidget(PARALLAX_SLIDER)
         self.parallax_widget.value_changed.connect(self._on_parallax_changed)
+        self.parallax_widget.setValue(0)   # 0 until a stereo load sets the -0.017 default
         self.parallax_widget.setEnabled(False)
         field_layout.addWidget(self.parallax_widget)
 
@@ -1529,7 +1518,13 @@ class MainWindow(QMainWindow):
         tab1_layout.addWidget(actions_group)
         tab1_layout.addStretch()
 
-        tabs.addTab(tab1, "Display")
+        # Scrollable when the controls don't fit (small window / many groups), like the Filter tab's label list
+        tab1_scroll = QScrollArea()
+        tab1_scroll.setWidgetResizable(True)
+        tab1_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        tab1_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        tab1_scroll.setWidget(tab1)
+        tabs.addTab(tab1_scroll, "Display")
 
         # === TAB 2: View ===
         tab2 = QWidget()
@@ -1567,51 +1562,12 @@ class MainWindow(QMainWindow):
         msaa_row.addWidget(self.msaa_combo)
         render_layout.addLayout(msaa_row)
 
-        # Antialiasing
-        self.aa_checkbox = QCheckBox("Antialiasing (post-process)")
-        self.aa_checkbox.setChecked(False)
+        # Antialiasing. Post-processing is always off (see _build_rendering_cmd). Measured (Open3D 0.20): with PP
+        # off, MSAA edge coverage only takes effect with AA on (9 grey levels at x8) and colours stay exact.
+        self.aa_checkbox = QCheckBox("Antialiasing")
+        self.aa_checkbox.setChecked(True)
         self.aa_checkbox.stateChanged.connect(self._on_rendering_changed)
         render_layout.addWidget(self.aa_checkbox)
-
-        self.aa_temporal_checkbox = QCheckBox("  Temporal AA")
-        self.aa_temporal_checkbox.setChecked(False)
-        self.aa_temporal_checkbox.setEnabled(False)
-        self.aa_temporal_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.aa_temporal_checkbox)
-
-        # Ambient Occlusion
-        self.ao_checkbox = QCheckBox("Ambient Occlusion")
-        self.ao_checkbox.setChecked(False)
-        self.ao_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.ao_checkbox)
-
-        self.ao_ssct_checkbox = QCheckBox("  SSCT (cone tracing)")
-        self.ao_ssct_checkbox.setChecked(False)
-        self.ao_ssct_checkbox.setEnabled(False)
-        self.ao_ssct_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.ao_ssct_checkbox)
-
-        # Post Processing
-        self.postproc_checkbox = QCheckBox("Post Processing")
-        self.postproc_checkbox.setChecked(True)
-        self.postproc_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.postproc_checkbox)
-
-        # Shadowing
-        self.shadow_checkbox = QCheckBox("Shadows")
-        self.shadow_checkbox.setChecked(False)
-        self.shadow_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.shadow_checkbox)
-
-        shadow_type_row = QHBoxLayout()
-        shadow_type_row.addWidget(QLabel("  Type:"))
-        self.shadow_type_combo = QComboBox()
-        self.shadow_type_combo.addItems(["PCF", "VSM"])
-        self.shadow_type_combo.setCurrentIndex(0)
-        self.shadow_type_combo.setEnabled(False)
-        self.shadow_type_combo.currentIndexChanged.connect(self._on_rendering_changed)
-        shadow_type_row.addWidget(self.shadow_type_combo)
-        render_layout.addLayout(shadow_type_row)
 
         tab2_layout.addWidget(render_group)
 
@@ -1936,20 +1892,6 @@ class MainWindow(QMainWindow):
 
     def _on_rendering_changed(self, _=None):
         """Handle any rendering setting change."""
-        # Enable/disable dependent checkboxes
-        aa_enabled = self.aa_checkbox.isChecked()
-        self.aa_temporal_checkbox.setEnabled(aa_enabled)
-        if not aa_enabled:
-            self.aa_temporal_checkbox.setChecked(False)
-
-        ao_enabled = self.ao_checkbox.isChecked()
-        self.ao_ssct_checkbox.setEnabled(ao_enabled)
-        if not ao_enabled:
-            self.ao_ssct_checkbox.setChecked(False)
-
-        shadow_enabled = self.shadow_checkbox.isChecked()
-        self.shadow_type_combo.setEnabled(shadow_enabled)
-
         # Send all rendering settings to clients
         self._broadcast_to_renderers(self._build_rendering_cmd())
         self._render_all()
@@ -2233,6 +2175,8 @@ class MainWindow(QMainWindow):
             self.head_source = list(range(num_heads))
             self.head_eye = [0] * num_heads
         display_heads = len(self.head_source)
+        # Parallax only applies to stereo views: default -0.017 there, 0 (and disabled) otherwise.
+        self.parallax_widget.setValue(PARALLAX_SLIDER.slider_default if self.stereo_mode else 0)
         self.parallax_widget.setEnabled(self.stereo_mode)
 
         # Update UI with selected params
@@ -2407,7 +2351,7 @@ class MainWindow(QMainWindow):
         """Handle close - shutdown clients."""
         log.info(" Closing - shutting down clients...")
 
-        for i, proc in enumerate(self.wsl_processes):
+        for i, proc in enumerate(self.head_processes):
             if proc.poll() is not None:
                 log.info(f" Client {i} had exited (code {proc.returncode}). Output:\n{_read_child_output(proc)}")
 
@@ -2415,8 +2359,8 @@ class MainWindow(QMainWindow):
         self.zmq_thread.stop()
         self.zmq_thread.wait(3000)  # Wait up to 3s
 
-        # Terminate WSL processes
-        for proc in self.wsl_processes:
+        # Terminate render-head processes
+        for proc in self.head_processes:
             try:
                 proc.terminate()
                 proc.wait(timeout=2)

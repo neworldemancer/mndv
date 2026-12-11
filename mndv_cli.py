@@ -4,16 +4,16 @@ NDV Display - ZeroMQ Client Renderer for Open3D OffscreenRenderer.
 Connects to Qt host on port 5555 and waits for rendering commands.
 Each instance has an ID used for routing.
 
-Usage (in WSL):
-    pushd /mnt/d/development/Transformer_MSU_scripts
-    uv run python mndv_cli.py --id 0 [--host <host_ipv4>] --port <port> --width <width> --height <height>]
-    popd
+One process per head (spawned by mndv.py; separate processes avoid the GIL and Open3D's
+one-engine-per-process limit, and a renderer crash cannot take down the UI). Manual start:
+    uv run python mndv_cli.py --id 0 [--host 127.0.0.1] [--port 5555] [--width W] [--height H]
 
 """
 
 #import os
 #os.environ['EGL_PLATFORM'] = 'surfaceless' 
 
+import gc
 import sys
 import time
 import argparse
@@ -27,10 +27,10 @@ import pickle
 from pathlib import Path
 from typing import Dict, Any, Optional, Callable
 
-from mndv_cli_utils import FrameManager, DirtyFlagsManager, Frame, CommandDispatcher
+from mndv_cli_utils import FrameManager, DirtyFlagsManager, Frame, CommandDispatcher, hard_exit
 
 # Config
-DEFAULT_HOST = "172.19.208.1"
+DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 5555
 WIDTH = 800
 HEIGHT = 600
@@ -55,10 +55,15 @@ class Open3DRenderClient:
 
         # Rendering state
         self.renderer = None
-        self.renderers_old = []
+        # self.renderers_old = []       # Open3D <= 0.19 only: stashed renderers (see _initialize_renderer)
         self.scene = None
         self.material = None
-        self.cloud = None
+        self.cloud = None               # o3d.t.geometry.PointCloud (float32 positions + colors) on the GPU
+        self._cloud_field = None        # (N, 3) field vectors of the current cloud, or None
+        self._pending_uploads = []      # clouds whose arrays Filament may still read (freed after next render)
+        self._last_good_image = None    # last non-zero display frame (dropped-frame fallback)
+        self._dropped_frames = 0        # all-zero renders recovered by a retry
+        self._failed_frames = 0         # all-zero renders not recovered (fallback image / no pick)
 
         # Frame management
         self.frame_manager = FrameManager(logger=self.log)
@@ -147,26 +152,29 @@ class Open3DRenderClient:
         """
         Initialize Open3D OffscreenRenderer.
 
-        NOTE: Deleting OffscreenRenderer crashes Open3D, so old renderers are
-        kept in renderers_old list. Small memory leak but acceptable for
-        infrequent resizes.
+        The old renderer is freed, not kept: with Open3D 0.20 on Vulkan every live
+        OffscreenRenderer holds 4 of Filament's 32 per-process GPU timer queries, so
+        keeping old ones alive kills the head on the 9th renderer ("More than 32
+        timers are not supported."). Deleting renderers crashed older Open3D
+        builds; it is safe on 0.20 (probed: 30 create/delete cycles).
+        For Open3D <= 0.19 (OpenGL, deleting crashes): swap in the commented stash lines.
         """
 
         try:
             if self.renderer is not None:
-                # Stash old renderer (deleting it crashes Open3D)
                 self.scene = None
                 self.cloud = None
                 self.material = None
                 self.field_line_set = None
                 self.field_material = None
-                self.renderers_old.append(self.renderer)
-                self.renderer = None
+                # Open3D <= 0.19: stash the old renderer instead of freeing it (deleting crashed there)
+                # self.renderers_old.append(self.renderer)
+                # self.renderer = None
+                self.renderer.scene.clear_geometry()
+                self.renderer = None   # last reference: frees the Filament renderer
+                gc.collect()
 
-            self.renderer = o3d.visualization.rendering.OffscreenRenderer(
-                self.width, self.height,
-                # headless=True #not needed in 0.16+
-            )
+            self.renderer = o3d.visualization.rendering.OffscreenRenderer(self.width, self.height)
 
             self.scene = self.renderer.scene
             self.scene.set_background(self.background_color)
@@ -211,11 +219,13 @@ class Open3DRenderClient:
 
         # Set projection mode
         aspect = self.width / self.height if self.height > 0 else 1.0
-        near = -1_000_000.0  #self.camera_distance * 0.001
+        near = -1_000_000.0  # ortho: keep points behind the eye visible
         far = 1_000_000.0
         if self.is_perspective:
             fov = 60.0  # Field of view in degrees
-            self.scene.camera.set_projection(fov, aspect, near, far,
+            # perspective needs 0 < near < far (Open3D 0.20 raises otherwise) and a bounded far/near ratio
+            d = self.camera_distance
+            self.scene.camera.set_projection(fov, aspect, d * 1e-3, d * 1e3,
                                               o3d.visualization.rendering.Camera.FovType.Vertical)
         else:
             # Orthographic - use distance to set view volume
@@ -229,7 +239,7 @@ class Open3DRenderClient:
         self._dirty.clear('camera')
 
     def resize(self, width, height):
-        """Resize renderer by creating new one (old is stashed, not deleted)."""
+        """Resize renderer by creating a new one (the old one is freed; see _initialize_renderer)."""
         if width == self.width and height == self.height:
             return True
 
@@ -355,12 +365,6 @@ class Open3DRenderClient:
             xyz[:, 0] = xyz[:, 0] + self.parallax_eye * self.parallax_scale * (xyz[:, 2] - self.parallax_z0)
 
         try:
-            if self.cloud is not None:
-                self.scene.remove_geometry("cloud")
-
-            self.cloud = o3d.geometry.PointCloud()
-            self.cloud.points = o3d.utility.Vector3dVector(xyz)
-
             selected_colors = None
             if colors is not None:
                 if isinstance(colors, dict):
@@ -372,12 +376,26 @@ class Open3DRenderClient:
                 self.log.warning(f"Colors not provided")
                 selected_colors = np.ones((len(xyz), 3)) * 0.8
 
-            self.cloud.colors = o3d.utility.Vector3dVector(selected_colors)
+            cloud = o3d.t.geometry.PointCloud()
+            cloud.point.positions = o3d.core.Tensor(np.ascontiguousarray(xyz, dtype=np.float32))
+            cloud.point.colors = o3d.core.Tensor(np.ascontiguousarray(selected_colors, dtype=np.float32))
 
-            if active_field is not None:
-                self.cloud.normals = o3d.utility.Vector3dVector(active_field)
-
-            self.scene.add_geometry("cloud", self.cloud, self.material)
+            # Same point count: rewrite the existing GPU vertex buffers in place (~10x faster at 1M
+            # points than re-adding). Otherwise (first load, mask/subset change) re-add the geometry.
+            if (self.cloud is not None and len(self.cloud.point.positions) == len(xyz)
+                    and self.scene.has_geometry("cloud")):
+                Scene = o3d.visualization.rendering.Scene
+                self.scene.scene.update_geometry(
+                    "cloud", cloud, Scene.UPDATE_POINTS_FLAG | Scene.UPDATE_COLORS_FLAG)
+            else:
+                if self.cloud is not None:
+                    self.scene.remove_geometry("cloud")
+                self.scene.add_geometry("cloud", cloud, self.material)
+            # Filament uploads straight from the tensors' memory, asynchronously (no copy):
+            # keep them alive until the next render has consumed them, or the head crashes.
+            self._pending_uploads.append(cloud)
+            self.cloud = cloud
+            self._cloud_field = None if active_field is None else np.asarray(active_field)
 
             self._update_camera()
 
@@ -453,14 +471,14 @@ class Open3DRenderClient:
             self._dirty.clear('field')
             return
 
-        if not self.cloud.has_normals():
+        if self._cloud_field is None:
             self.log.info("Field visualization requested but no field data available")
             self._dirty.clear('field')
             return
 
         try:
-            points = np.asarray(self.cloud.points)
-            fields = np.asarray(self.cloud.normals)
+            points = self.cloud.point.positions.numpy()
+            fields = self._cloud_field
 
             if len(points) == 0 or len(fields) == 0:
                 self._dirty.clear('field')
@@ -469,6 +487,10 @@ class Open3DRenderClient:
             # Create line endpoints: from point to point + field * size
             n_points = len(points)
             endpoints = points + fields * self.field_scale
+            # Stereo parallax: `points` are already shifted by their own depth (set_points), so
+            # the tip only needs the extra shift for the arrow's rendered depth change (after scale).
+            if self.parallax_eye != 0 and self.parallax_scale != 0.0:
+                endpoints[:, 0] += self.parallax_eye * self.parallax_scale * fields[:, 2] * self.field_scale
 
             # Build LineSet
             all_points = np.vstack([points, endpoints])
@@ -538,8 +560,7 @@ class Open3DRenderClient:
         if self.renderer is None or self.cloud is None:
             return -1
 
-        points = np.asarray(self.cloud.points)
-        n_points = len(points)
+        n_points = len(self.cloud.point.positions)
         if n_points == 0:
             return -1
 
@@ -556,12 +577,12 @@ class Open3DRenderClient:
             r = (indices & 0xFF) / 255.0
             g = ((indices >> 8) & 0xFF) / 255.0
             b = ((indices >> 16) & 0xFF) / 255.0
-            id_colors = np.stack([r, g, b], axis=1)
+            id_colors = np.stack([r, g, b], axis=1).astype(np.float32)
 
-            # Create ID point cloud
-            id_cloud = o3d.geometry.PointCloud()
-            id_cloud.points = self.cloud.points
-            id_cloud.colors = o3d.utility.Vector3dVector(id_colors)
+            # Create ID point cloud (rendered and removed below, while id_cloud is alive)
+            id_cloud = o3d.t.geometry.PointCloud()
+            id_cloud.point.positions = self.cloud.point.positions
+            id_cloud.point.colors = o3d.core.Tensor(id_colors)
 
             # Create unlit material for ID rendering
             id_material = o3d.visualization.rendering.MaterialRecord()
@@ -589,9 +610,8 @@ class Open3DRenderClient:
             # Ensure camera is up to date
             self._update_camera()
 
-            # Render ID map
-            img = self.renderer.render_to_image()
-            img_array = np.asarray(img).copy()  # Copy before restoring scene
+            # Render ID map (an all-zero dropped frame would decode as point 0 everywhere)
+            img_array = self._render_image(fallback=False)  # None if every attempt was all-zero
 
         except Exception as e:
             self.log.exception(f"Query point failed during ID render: {e}")
@@ -618,7 +638,7 @@ class Open3DRenderClient:
             self._dirty.set_dirty('rendering')
             self._apply_rendering_settings()
 
-        # Process the captured image
+        # Process the captured image (None: failed / dropped ID render -> no point, never "point 0")
         if img_array is None:
             return -1
 
@@ -706,10 +726,8 @@ class Open3DRenderClient:
             self._update_camera()
 
         # Actual render
-        img = self.renderer.render_to_image()
+        img_array = self._render_image()
         t1 = time.perf_counter()
-
-        img_array = np.asarray(img)
         render_ms = (t1 - t0) * 1000
 
         # Track render time
@@ -722,6 +740,46 @@ class Open3DRenderClient:
         self._last_render_time = t1
 
         return img_array, render_ms, False
+
+    _MAX_DROPPED_FRAME_RETRIES = 7
+
+    def _render_image(self, fallback=True):
+        """render_to_image() as a numpy array, re-rendering dropped frames.
+
+        TEMPORARY workaround for an Open3D bug (to be reported upstream): up to 7 re-renders of an
+        all-zero image; if all fail, returns the last valid image (fallback=True, display) or None
+        (fallback=False, e.g. the point-picking ID map, where a stale image would give wrong points).
+
+        Open3D 0.20 (Filament 1.76, Vulkan backend) sometimes returns an all-zero image: the first
+        render after a large geometry change (1M points), more often the longer the gap between the change
+        and the render (>~20 ms: almost always). Small clouds and unchanged scenes never do it. The data is
+        already on the GPU - waiting makes it worse; an immediate re-render returns the correct, new frame.
+        Suspected race in Filament's Vulkan readPixels (own command buffer + queue submit) vs. the freshly
+        created headless swapchain Open3D makes per render_to_image. Probes: docs/profiling.md.
+        Measured (RTX 5090, Windows): usually 1 retry; up to 16 with 1M points + field arrows.
+        A legitimately all-zero image (black background, nothing visible) costs 7 extra renders.
+        """
+        img = np.array(self.renderer.render_to_image())   # copy: owned by us, safe to cache
+        retries = 0
+        while not img.any() and retries < self._MAX_DROPPED_FRAME_RETRIES:
+            retries += 1
+            img = np.array(self.renderer.render_to_image())
+        self._pending_uploads.clear()   # render_to_image waits for the GPU: uploads are done
+        if img.any():
+            if retries:
+                self._dropped_frames += 1
+                self.log.debug(f"Dropped frame re-rendered ({retries} retries, total {self._dropped_frames})")
+            if fallback:
+                self._last_good_image = img
+            return img
+        self._failed_frames += 1
+        last = self._last_good_image
+        if fallback and last is not None and last.shape == img.shape:
+            self.log.warning(f"Render still all-zero after {retries} retries: showing last valid image "
+                             f"(total {self._failed_frames})")
+            return last.copy()
+        self.log.warning(f"Render still all-zero after {retries} retries (total {self._failed_frames})")
+        return img if fallback else None
 
     def _send(self, msg_dict):
         """Send message with client_id."""
@@ -1193,7 +1251,8 @@ def main():
         client.connect_and_run()
     except Exception as e:
         logger.exception(f"Fatal error: {e}")
-
+        hard_exit(1)
+    hard_exit(0)   # skip teardown: Open3D renderer destructor can crash
 
 if __name__ == "__main__":
     main()

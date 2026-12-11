@@ -8,12 +8,31 @@ This module provides:
 - FrameManager: Manages frame loading and access
 """
 
-from dataclasses import dataclass, field
-from typing import Optional, Callable, Dict, Any, List, Tuple
+from dataclasses import dataclass
+from typing import Optional, Callable, Dict, Any, List
 import numpy as np
+import os
 import pickle
 import logging
+import sys
 from pathlib import Path
+
+
+def hard_exit(code: int = 0):
+    """Exit now, skipping interpreter teardown.
+
+    Open3D's OffscreenRenderer destructor can crash at teardown, and on Windows Open3D 0.20 turns
+    `os._exit(0)` into exit code 127 — TerminateProcess keeps the real code.
+    """
+    sys.stdout.flush()
+    sys.stderr.flush()
+    logging.shutdown()
+    if sys.platform == 'win32':
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.TerminateProcess(ctypes.c_void_p(k.GetCurrentProcess()), code)
+    os._exit(code)
 
 
 @dataclass
