@@ -83,6 +83,19 @@ as local processes on every OS, from the one `.venv`.
 - Window title, control-panel header and host/head startup logs show `v3.8` from one constant (`mndv_constants.APP_VERSION`, keep in sync with `pyproject.toml`); they were hardcoded to v3.7.
 - Data tab: **"Loaded dataset"** box (wrapped, selectable) with the dataset path under `datasets/`, heads (+ stereo),
   points, dims, and the frames set (`frames_NNNNN`: rot × steps = frames); full path in the tooltip.
+- **Generate Examples opens a chooser dialog**: one checkbox per example family with the datasets it creates,
+  already-generated ones struck through, and a rough time estimate. Synthetic shapes are on by default; MNIST
+  (UMAP / 4×4 pixels) and the neural-network embeddings (`generate_datasets.py`: MNIST + Fashion-MNIST ×
+  PCA/UMAP/FCN/CNN, run in the background, separate envs created on first use, takes a while) are opt-in.
+  Before, the button always built MNIST too (download + UMAP, about a minute).
+- **Examples no longer follow the Data tab's Dims / Heads**: always 1 head; every shape is built at 3D, 4D, 5D
+  plus the dialog's **Extra dimension** (default 10), which also sets the MNIST-UMAP and NN embedding dimension
+  (synthetic set: under a minute). Cube above 5D is built locally (datatour stops at 5D), capped at 10D.
+  `generate_example_datasets(datasets_dir, extra_dim, ..., examples=[...])`.
+- `generate_datasets.py --dims N`: override every model's embedding dimension (keys/weights renamed, `fcn10` → `fcnN`).
+- **UMAP moved out of the main env** into its own uv env `envs/umap` (like `envs/torch`; created on first use,
+  ~350 MB) via `umap_env.run_umap()`; used by the MNIST UMAP example and `umap` models in `generate_datasets.py`.
+  Main env: 1.1 GB → ~0.9 GB (umap-learn, numba, llvmlite, pynndescent gone; tqdm kept).
 - Display tab is scrollable (vertical scrollbar when the controls don't fit), like the Filter tab's label list.
 - `hard_exit()` (`mndv_cli_utils`) for the check, heads and profiler: skips interpreter teardown (Open3D
   renderer destructor) and keeps the real exit code on Windows (Open3D 0.20 turned `os._exit(0)` into 127).

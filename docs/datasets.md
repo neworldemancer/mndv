@@ -19,9 +19,12 @@ uv run python generate_datasets.py
 ### Canonical example shapes — "Generate Examples" button (`example_datasets.py`)
 
 The Data tab's **Generate Examples** button builds the canonical shapes from
-`datatour.dtutils.examples` into one dataset each, named
-`datasets/<shape>_<N>D_<H>H/`, using the tab's **Dims (N)**, **Heads (H)**,
-**Points**, **Rots**, and **Steps** fields. Each example is extended into the
+`datatour.dtutils.examples` into one dataset per shape and dimension, named
+`datasets/<shape>_<N>D_1H/`. Examples are **always 1 head**, and their dimensions
+come from the dialog, **not** from the Data tab's **Dims** / **Heads**: every shape is
+built at **3D, 4D, 5D plus the dialog's _Extra dimension_** (default 10; an extra
+dimension of 3, 4 or 5 adds nothing new). **Points**, **Rots** and **Steps** do come
+from the Data tab. Each example is extended into the
 mNDV format with:
 
 - **Layers** — the whole shape scaled by `[0.7, 0.8, 0.9, 1.0]`, flattened in
@@ -31,21 +34,37 @@ mNDV format with:
 - **Charge `r`** — Euclidean distance from origin, per point — the first charge,
   so the Filter tab's per-head charge percentile operates on it.
 
-All heads carry identical data (no per-head transformation is baked in) and share
-**identical projection frames**. Two stereo views from a single head are produced
-at display time by the 1->2-head parallax feature.
+Two stereo views of a single-head example are produced at display time by the
+1->2-head parallax feature (*Load as stereo*). (`build_example_data` still accepts
+`n_heads` — copies with identical frames — for programmatic use.)
 
 Shape selection vs. dimension:
 
-| Shape | Dim | Notes |
+| Shape | Dims (X = extra dimension) | Notes |
 |-------|-----|-------|
-| `cube` | 3D, 4D, 5D (fixed) | always built (one dataset per dim) |
-| `table` | 4D (fixed) | always built |
-| `ball_shell`, `filled_cube`, `filled_sphere` | N | built at requested N |
-| `sphere_equators` | N (≤ 8) | deduped to `C(N,2)` distinct equators (8D ≈ 1.6k pts); cap bounds the internal `n!` permutation enumeration |
-| `mnist` | 8D (fixed) | real labeled dataset: MNIST → 8×8 → UMAP 8D, ~5k pts (single layer), per-point `digit` label; uses `fetch_openml` + `umap-learn` (no torch), skipped on download/UMAP error |
+| `cube` | 3, 4, 5, X (X ≤ 10) | 2^N vertices; above 5D built locally (datatour's `cube` stops at 5D) |
+| `table` | 4D only | |
+| `ball_shell`, `filled_cube`, `filled_sphere` | 3, 4, 5, X | random shells can come out empty in high X (skipped with a log line) |
+| `sphere_equators` | 3, 4, 5, X (X ≤ 8) | deduped to `C(N,2)` distinct equators (8D ≈ 1.6k pts); cap bounds the internal `n!` permutation enumeration |
+| `mnist` | X | real labeled dataset: MNIST → 8×8 → UMAP to X, ~5k pts (single layer), per-point `digit` label; uses `fetch_openml`; UMAP runs in the separate `envs/umap` env (`umap_env.run_umap`, created on first use), skipped on download/UMAP error |
 | `mnist_px` | 16D (fixed) | MNIST → 4×4 raw pixel vectors (no projection), ~5k pts (single layer), per-point `digit` label; uses `fetch_openml` (no torch), skipped on download error |
 
+The **Generate Examples** button opens a chooser (`ExamplesDialog` in `mndv.py`, fed by
+`example_datasets.example_plan()`): an **Extra dimension** field (3–64, default 10) and one checkbox per family,
+listing the dims and datasets it will create, already-generated ones struck through, and a rough time estimate
+(fitted on a fast desktop: ~0.3 s + 1.6 ms per point per 1800 frames; tends to overestimate).
+
+- **Synthetic shapes** — on by default; under a minute (measured 37 s for 19 datasets at 500 points, 59 s at 1000;
+  `ball_shell_10D` comes out empty and is skipped).
+- **MNIST digits (UMAP / 4×4 pixels)** — opt-in; ~15 MB download the first time, ~45 s / ~10 s.
+- **Neural-network embeddings** — opt-in; runs `generate_datasets.py --dims X` (`datasets_config.yml`: MNIST +
+  Fashion-MNIST × PCA / UMAP / FCN / CNN, 1 head → `mnistz_pcaX` … `fmnistz_cnnX`) in the background. `--dims`
+  overrides every model's embedding dimension (FCN last hidden layer / CNN last channel count) and renames the
+  model keys and weight files accordingly (`fcn10` → `fcn6`, `fcn_base6_mnist.pt`).
+  First use creates the torch env (~4 GB download) and the UMAP env; takes a while: measured 14 min for all 8
+  on an RTX 5090 (each FCN/CNN trains ~2 min, frames ~20 s per dataset), much longer on CPU.
+
+Programmatic: `generate_example_datasets(datasets_dir, extra_dim=10, ..., examples=[...])` (default: the synthetic shapes).
 Existing dataset dirs are skipped (no `--force` equivalent in the button yet).
 Programmatic entry point: `example_datasets.generate_example_datasets(...)`.
 

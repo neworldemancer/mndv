@@ -104,14 +104,6 @@ def format_time(seconds):
         return f"{seconds/3600:.1f}h"
 
 
-# Optional imports - check availability
-try:
-    import umap
-    HAS_UMAP = True
-except ImportError:
-    HAS_UMAP = False
-    print("Warning: umap-learn not installed, UMAP models will be skipped")
-
 import shutil
 import subprocess
 
@@ -205,26 +197,19 @@ class PCAProjector:
 
 
 class UMAPProjector:
-    """UMAP dimensionality reduction."""
+    """UMAP dimensionality reduction (runs in the separate envs/umap env, see umap_env.py)."""
 
     def __init__(self, n_components, n_neighbors=50, min_dist=0.1):
         self.n_components = n_components
         self.n_neighbors = n_neighbors
         self.min_dist = min_dist
-        self.reducer = None
 
     def fit_transform(self, X):
         """Fit UMAP and transform data."""
+        from umap_env import run_umap
         log(f"Running UMAP ({X.shape[1]}D -> {self.n_components}D)...")
-        t0 = time.time()
-        self.reducer = umap.UMAP(
-            n_components=self.n_components,
-            n_neighbors=self.n_neighbors,
-            min_dist=self.min_dist
-        )
-        result = self.reducer.fit_transform(X).astype(np.float64)
-        log(f"  UMAP complete ({format_time(time.time()-t0)})")
-        return result
+        return run_umap(X, self.n_components, log_fn=log,
+                        n_neighbors=self.n_neighbors, min_dist=self.min_dist)
 
 
 # =============================================================================
@@ -578,9 +563,6 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
         emb_all = projector.fit_transform(X_all)
 
     elif model_type == 'umap':
-        if not HAS_UMAP:
-            log(f"Skipping {model_name}: umap-learn not installed")
-            return False
         projector = UMAPProjector(
             model_cfg['n_components'],
             model_cfg.get('n_neighbors', 50),
@@ -763,6 +745,30 @@ def convert_murs_to_mndv(interm_state_fn: str | Path,
 
     return nd_data
 
+def override_model_dims(models, n_dims):
+    """Return a copy of the models config with every embedding dimension set to ``n_dims``.
+
+    Keys get the new number instead of their trailing digits (``fcn10`` -> ``fcn6``), so dataset
+    directories ({dataset}z_{model}) say the real dimension; FCN/CNN weight names get it too
+    (they are reused if present, so different dims must not share a file).
+    """
+    import re
+    out = {}
+    for key, cfg in models.items():
+        cfg = dict(cfg)
+        if cfg.get('n_components') != n_dims:
+            cfg['n_components'] = n_dims
+            if cfg.get('type') == 'fcn' and cfg.get('hidden'):
+                cfg['hidden'] = list(cfg['hidden'][:-1]) + [n_dims]
+            if cfg.get('type') == 'cnn':
+                cfg['channels'] = list(cfg.get('channels', [32, 64, 128, 10])[:-1]) + [n_dims]
+            if cfg.get('type') in ('fcn', 'cnn'):
+                cfg['name'] = f"{cfg.get('name', 'default')}{n_dims}"
+            key = re.sub(r'\d+$', '', key) + str(n_dims)
+        out[key] = cfg
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description='Generate MNDV datasets')
     parser.add_argument('--config', default='datasets_config.yml',
@@ -771,6 +777,10 @@ def main():
                         help='Regenerate even if files exist')
     parser.add_argument('--log-dir', default='logs',
                         help='Directory for log files')
+    parser.add_argument('--dims', type=int, default=None,
+                        help='Override the embedding dimension of every model (n_components; FCN last hidden '
+                             'layer / CNN last channel count). Dataset and weight names get the new number, '
+                             'e.g. fcn10 -> fcn6 (used by the UI\'s Generate Examples dialog)')
 
     # Synthetic test dataset
     parser.add_argument('--generate-test-vectors', action='store_true',
@@ -1097,6 +1107,8 @@ def main():
     # Load config
     with open(args.config, 'r') as f:
         config = yaml.safe_load(f)
+    if args.dims is not None:
+        config['models'] = override_model_dims(config.get('models', {}), args.dims)
 
     log("=" * 60)
     log("Unified Dataset Generator for MNDV")

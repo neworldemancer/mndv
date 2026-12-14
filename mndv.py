@@ -210,6 +210,142 @@ class BatchChoiceDialog(QDialog):
         self.accept()
 
 
+def _fmt_seconds(s):
+    """Rough duration for the UI: '~8 s', '~2 min'."""
+    return f"~{max(1, round(s))} s" if s < 90 else f"~{round(s / 60)} min"
+
+
+def nn_example_names(n_dims):
+    """Datasets generate_datasets.py --dims n_dims creates from datasets_config.yml:
+    {dataset}z_{model type key}{n_dims}, e.g. mnistz_fcn10 (see override_model_dims)."""
+    import re
+    try:
+        with open(SCRIPT_DIR / 'datasets_config.yml', encoding='utf-8') as f:
+            cfg = yaml.safe_load(f) or {}
+    except OSError:
+        return []
+    on = lambda d: [k for k, v in (d or {}).items() if (v or {}).get('enabled', True)]
+    return [f"{ds}z_{re.sub(r'[0-9]+$', '', m)}{n_dims}" for ds in on(cfg.get('datasets')) for m in on(cfg.get('models'))]
+
+
+class ExamplesDialog(QDialog):
+    """Modal chooser for Generate Examples. Examples are always 1 head; geometric shapes are built
+    at 3D, 4D, 5D plus one extra dimension set here (independent of the Data tab's Dims), which
+    also sets the MNIST-UMAP and neural-network embedding dimension. One checkbox per family, with
+    the datasets it creates, already-generated ones struck through, and a rough time estimate.
+    Synthetic shapes are on by default; MNIST and the neural-network embeddings are opt-in."""
+
+    NN_KEY = 'nn'
+    DEFAULT_EXTRA_DIM = 10
+
+    def __init__(self, n_points, n_rot, n_steps, parent=None):
+        super().__init__(parent)
+        import example_datasets
+        self._ex = example_datasets
+        self._n_points, self._n_rot, self._n_steps = n_points, n_rot, n_steps
+        self.setWindowTitle("Generate Examples")
+        self.setMinimumWidth(540)
+        self._rows = {}           # key -> dict(cb, info, est, label, fixed)
+        layout = QVBoxLayout(self)
+
+        hdr = QLabel("Examples are single-head (use <i>Load as stereo</i> for a stereo pair). Geometric shapes "
+                     "are built at <b>3D, 4D, 5D</b> and the extra dimension below; it also sets the MNIST-UMAP "
+                     f"and neural-network embedding dimension. Points {n_points} and frames {n_rot} × {n_steps} "
+                     "come from the Data tab. Existing datasets are skipped. Times are rough (fast desktop).")
+        hdr.setWordWrap(True)
+        layout.addWidget(hdr)
+
+        dim_row = QHBoxLayout()
+        dim_row.addWidget(QLabel("Extra dimension:"))
+        self.dim_input = QLineEdit(str(self.DEFAULT_EXTRA_DIM))
+        self.dim_input.setValidator(QIntValidator(3, 64))
+        self.dim_input.setFixedWidth(50)
+        self.dim_input.textChanged.connect(self._refresh)
+        dim_row.addWidget(self.dim_input)
+        dim_row.addStretch()
+        layout.addLayout(dim_row)
+
+        groups = [("Synthetic shapes", [k for k, v in example_datasets.EXAMPLES.items() if v['default']]),
+                  ("Real data (optional)", [k for k, v in example_datasets.EXAMPLES.items() if not v['default']])]
+        for title, keys in groups:
+            box = QGroupBox(title)
+            bl = QVBoxLayout(box)
+            for key in keys:
+                meta = example_datasets.EXAMPLES[key]
+                self._add_row(bl, key, meta['label'], meta['default'])
+            layout.addWidget(box)
+
+        nn_box = QGroupBox("Neural-network embeddings (optional)")
+        self._add_row(QVBoxLayout(nn_box), self.NN_KEY, "MNIST + Fashion-MNIST × PCA / UMAP / FCN / CNN", False)
+        layout.addWidget(nn_box)
+
+        self._total = QLabel()
+        layout.addWidget(self._total)
+        buttons = QDialogButtonBox()
+        buttons.addButton("Generate", QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton(QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self._refresh()
+
+    def _add_row(self, layout, key, label, default):
+        cb = QCheckBox()
+        cb.setChecked(default)
+        cb.toggled.connect(self._update_total)
+        info = QLabel()
+        info.setWordWrap(True)
+        info.setContentsMargins(22, 0, 0, 4)
+        layout.addWidget(cb)
+        layout.addWidget(info)
+        self._rows[key] = {'cb': cb, 'info': info, 'label': label, 'est': 0.0}
+
+    def extra_dim(self):
+        try:
+            return min(64, max(3, int(self.dim_input.text())))
+        except ValueError:
+            return self.DEFAULT_EXTRA_DIM
+
+    def _set_row(self, key, dims_text, names, existing, est_s, note):
+        row = self._rows[key]
+        missing = [n for n in names if n not in existing]
+        suffix = ("  (already generated)" if names and not missing else
+                  f"  {_fmt_seconds(est_s)}" if est_s is not None else "  (takes a while)")
+        row['cb'].setText(f"{row['label']} — {dims_text}{suffix}")
+        row['cb'].setEnabled(bool(missing))
+        if not missing:
+            row['cb'].setChecked(False)
+        row['est'] = est_s or 0.0
+        detail = ", ".join(f"<s>{n}</s>" if n in existing else n for n in names)
+        row['info'].setText(f"<span style='color:gray'>{detail}{'<br>' if detail and note else ''}{note}</span>")
+
+    def _refresh(self):
+        d = self.extra_dim()
+        for p in self._ex.example_plan(DATASETS_DIR, d, self._n_points, self._n_rot, self._n_steps):
+            self._set_row(p['key'], ", ".join(f"{x}D" for x in p['dims']), p['datasets'], p['existing'],
+                          p['est_s'], p['note'])
+        nn_names = nn_example_names(d)
+        self._set_row(self.NN_KEY, f"{d}D", nn_names, [n for n in nn_names if (DATASETS_DIR / n).exists()], None,
+                      "Runs generate_datasets.py in the background (progress in the terminal and "
+                      "logs/generate_datasets_*.log). First use creates separate envs: PyTorch (envs/torch, "
+                      "~4 GB download) and UMAP (envs/umap, ~350 MB). <b>Takes a while</b>: ~15 min with a fast "
+                      "NVIDIA GPU once the envs exist (each network trains ~2 min), much longer on CPU.")
+        self._update_total()
+
+    def _update_total(self):
+        t = sum(r['est'] for k, r in self._rows.items() if k != self.NN_KEY and r['cb'].isChecked())
+        nn = self._rows[self.NN_KEY]['cb'].isChecked()
+        self._total.setText(f"<b>Estimated: {_fmt_seconds(t)}</b>"
+                            + (" + neural-network embeddings in the background (a while)" if nn else ""))
+
+    def selected_examples(self):
+        """Catalog keys for example_datasets.generate_example_datasets (NN excluded)."""
+        return [k for k, r in self._rows.items() if k != self.NN_KEY and r['cb'].isChecked()]
+
+    def nn_selected(self):
+        return self._rows[self.NN_KEY]['cb'].isChecked()
+
+
 class DatasetDialog(QDialog):
     """Modal dialog for dataset frame selection/generation."""
 
@@ -2031,35 +2167,54 @@ class MainWindow(QMainWindow):
         self._load_dataset(ds_dir)
 
     def _generate_examples(self):
-        """Generate the canonical datatour example datasets for current Dims x Heads.
+        """Generate Examples: chooser dialog, then build the selected example datasets.
 
-        Builds one dataset per shape under datasets/<name>_<N>D_<H>H/ — each with
-        4 scaled layers, a ~10deg rotation field, and a distance charge. Fixed-dim
-        shapes (cube 5D, table 4D) are always built; parametric shapes use the
-        Dims field. Existing datasets are skipped. Frames are pre-built with a
-        shared rotation seed so all heads share the same projection.
+        Always 1 head. Geometric shapes at 3D, 4D, 5D + the dialog's extra dimension (not the Data
+        tab's Dims); each has 4 scaled layers, a ~10deg rotation field and a distance charge, with
+        frames pre-built. Points and frames (Rots x Steps) come from the Data tab. Neural-network
+        embeddings (opt-in) run generate_datasets.py --dims <extra> in the background.
         """
         import example_datasets
 
-        n_dims = int(self.dims_input.text() or "10")
-        n_heads = int(self.heads_input.text() or "1")
         n_points = int(self.points_input.text() or "1000")
         n_rot = int(self.n_rot_input.text() or "10")
         n_steps = int(self.n_steps_input.text() or "180")
 
-        if n_heads < 1:
-            log.info(" Need at least 1 head to generate examples")
-            return
-
         DATASETS_DIR.mkdir(parents=True, exist_ok=True)
-        log.info(f" Generating example datasets: {n_dims}D x {n_heads}H "
+        dlg = ExamplesDialog(n_points, n_rot, n_steps, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        extra_dim = dlg.extra_dim()
+        if dlg.nn_selected():
+            self._start_nn_examples(extra_dim)
+        keys = dlg.selected_examples()
+        if not keys:
+            return
+        log.info(f" Generating example datasets {keys}: 3/4/5D + {extra_dim}D, 1 head "
                  f"(frames {n_rot}x{n_steps}) — this may take a while...")
-        created = example_datasets.generate_example_datasets(
-            DATASETS_DIR, n_dims, n_heads,
-            n_rot=n_rot, n_steps=n_steps, n_points=n_points,
-            force=False, log_fn=lambda m: log.info(m),
-        )
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            created = example_datasets.generate_example_datasets(
+                DATASETS_DIR, extra_dim,
+                n_rot=n_rot, n_steps=n_steps, n_points=n_points,
+                force=False, log_fn=lambda m: log.info(m), examples=keys,
+            )
+        finally:
+            QApplication.restoreOverrideCursor()
         log.info(f" Done — {len(created)} example datasets created")
+        self.statusBar().showMessage(f"Generated {len(created)} example datasets in datasets/ — use Data → Load...", 10000)
+
+    def _start_nn_examples(self, n_dims):
+        """Run generate_datasets.py --dims n_dims (PCA / UMAP / FCN / CNN embeddings from
+        datasets_config.yml) in the background."""
+        proc = getattr(self, '_nn_examples_proc', None)
+        if proc is not None and proc.poll() is None:
+            log.info(" Neural-network examples are already being generated")
+            return
+        self._nn_examples_proc = subprocess.Popen(
+            [sys.executable, str(SCRIPT_DIR / 'generate_datasets.py'), '--dims', str(n_dims)], cwd=str(SCRIPT_DIR))
+        log.info(f" Started neural-network example generation ({n_dims}D) in the background "
+                 "(generate_datasets.py); progress in this terminal and logs/generate_datasets_*.log")
 
     def _on_save_data(self):
         """Create new dataset with Nd point cloud data.

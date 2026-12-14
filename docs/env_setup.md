@@ -66,6 +66,17 @@ automatically on first use. To prepare / check it up front:
 uv run --project envs/torch python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
 
+## Optional: UMAP env (UMAP projections, MNIST UMAP example)
+
+`umap-learn` (with numba/llvmlite) is not in the main env. Like the torch env, it is a separate uv project in
+`envs/umap/` (Python 3.12, own `.venv`, ~350 MB) that uv builds automatically on first use (~1 min), through
+`umap_env.run_umap()`. Used by the *MNIST digits (UMAP)* example and by `umap` models in `generate_datasets.py`.
+To prepare it up front:
+
+```bash
+uv run --project envs/umap python -c "import umap; print(umap.__version__)"
+```
+
 ## Troubleshooting
 
 | Symptom | Fix |

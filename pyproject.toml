@@ -14,8 +14,8 @@ dependencies = [
     "matplotlib>=3.9",
     "scipy>=1.13",
     "scikit-learn>=1.5",
-    "umap-learn>=0.5",
     "pillow>=10.0",
+    "tqdm>=4.66",
 ]
 
 [tool.uv]

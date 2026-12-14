@@ -43,10 +43,13 @@ profiling/dropped_frames_report.json  # Dropped (all-zero) frame stats from real
 ## Dataset Generation
 
 ```
-generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN) — runs in the main `.venv` (FCN/CNN via `envs/torch`)
+generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN) — runs in the main `.venv` (FCN/CNN via `envs/torch`, UMAP via `envs/umap`)
 generate_datasets_torch.py  # PyTorch training/inference — runs in envs/torch via `uv run --project envs/torch`
 datasets_config.yml         # Dataset generation configuration (datasets, models, frame settings)
 envs/torch/                 # Isolated torch env: pyproject.toml, uv.lock, .python-version (3.14), .venv/ (gitignored)
+umap_env.py                 # run_umap(): UMAP in envs/umap via `uv run --project envs/umap` (also the script it runs there)
+envs/umap/                  # Isolated UMAP env (umap-learn + numba): pyproject.toml, uv.lock, .python-version (3.12), .venv/ (gitignored)
+example_datasets.py         # Generate Examples: catalog (EXAMPLES), example_plan() for the chooser dialog, generate_example_datasets()
 ```
 
 ## Dataset Storage
