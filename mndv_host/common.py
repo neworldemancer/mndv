@@ -20,7 +20,7 @@ DATASETS_DIR = SCRIPT_DIR / 'datasets'
 def _child_output(name):
     """Open logs/<name>.out for a child's stdout+stderr (keeps the host terminal quiet).
 
-    Catches what the child's own logger can't: native warnings, crashes, starter errors.
+    Catches what the child's own logger can't: native warnings, crashes, startup errors.
     The caller closes its handle right after Popen (the child keeps its own copy).
     """
     LOG_DIR.mkdir(exist_ok=True)

@@ -4,7 +4,7 @@
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout,
                              QHBoxLayout, QLabel, QPushButton,
                              QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget,
-                             QLineEdit, QSizePolicy, QScrollArea)
+                             QLineEdit, QSizePolicy, QScrollArea, QFrame)
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIntValidator
 
@@ -14,7 +14,7 @@ from mndv_widgets import SliderWidget
 
 # Import centralized constants
 from mndv_constants import (
-    DEFAULT_BACKGROUND,
+    APP_VERSION, DEFAULT_BACKGROUND,
     POINT_SIZE_SLIDER, FIELD_SCALE_SLIDER, FIELD_COLOR_SLIDER, FIELD_LINE_WIDTH_SLIDER,
     PARALLAX_SLIDER,
     CHARGE_SLIDER_MIN, CHARGE_SLIDER_MAX,
@@ -33,7 +33,7 @@ class PanelMixin:
         layout = QVBoxLayout()
         panel.setLayout(layout)
 
-        title = QLabel("NDV Display (v3.7)")
+        title = QLabel(f"NDV Display (v{APP_VERSION})")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-weight: bold; font-size: 16px; padding: 10px;")
         layout.addWidget(title)
@@ -156,6 +156,7 @@ class PanelMixin:
         # Stereo parallax — enabled only when a 1-head dataset is loaded as 2 views.
         self.parallax_widget = SliderWidget(PARALLAX_SLIDER)
         self.parallax_widget.value_changed.connect(self._on_parallax_changed)
+        self.parallax_widget.setValue(0)   # 0 until a stereo load sets the -0.017 default
         self.parallax_widget.setEnabled(False)
         field_layout.addWidget(self.parallax_widget)
 
@@ -206,7 +207,13 @@ class PanelMixin:
         tab1_layout.addWidget(actions_group)
         tab1_layout.addStretch()
 
-        tabs.addTab(tab1, "Display")
+        # Scrollable when the controls don't fit (small window / many groups), like the Filter tab's label list
+        tab1_scroll = QScrollArea()
+        tab1_scroll.setWidgetResizable(True)
+        tab1_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        tab1_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        tab1_scroll.setWidget(tab1)
+        tabs.addTab(tab1_scroll, "Display")
 
         # === TAB 2: View ===
         tab2 = QWidget()
@@ -244,51 +251,12 @@ class PanelMixin:
         msaa_row.addWidget(self.msaa_combo)
         render_layout.addLayout(msaa_row)
 
-        # Antialiasing
-        self.aa_checkbox = QCheckBox("Antialiasing (post-process)")
-        self.aa_checkbox.setChecked(False)
+        # Antialiasing. Post-processing is always off (see _build_rendering_cmd). Measured (Open3D 0.20): with PP
+        # off, MSAA edge coverage only takes effect with AA on (9 grey levels at x8) and colours stay exact.
+        self.aa_checkbox = QCheckBox("Antialiasing")
+        self.aa_checkbox.setChecked(True)
         self.aa_checkbox.stateChanged.connect(self._on_rendering_changed)
         render_layout.addWidget(self.aa_checkbox)
-
-        self.aa_temporal_checkbox = QCheckBox("  Temporal AA")
-        self.aa_temporal_checkbox.setChecked(False)
-        self.aa_temporal_checkbox.setEnabled(False)
-        self.aa_temporal_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.aa_temporal_checkbox)
-
-        # Ambient Occlusion
-        self.ao_checkbox = QCheckBox("Ambient Occlusion")
-        self.ao_checkbox.setChecked(False)
-        self.ao_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.ao_checkbox)
-
-        self.ao_ssct_checkbox = QCheckBox("  SSCT (cone tracing)")
-        self.ao_ssct_checkbox.setChecked(False)
-        self.ao_ssct_checkbox.setEnabled(False)
-        self.ao_ssct_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.ao_ssct_checkbox)
-
-        # Post Processing
-        self.postproc_checkbox = QCheckBox("Post Processing")
-        self.postproc_checkbox.setChecked(True)
-        self.postproc_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.postproc_checkbox)
-
-        # Shadowing
-        self.shadow_checkbox = QCheckBox("Shadows")
-        self.shadow_checkbox.setChecked(False)
-        self.shadow_checkbox.stateChanged.connect(self._on_rendering_changed)
-        render_layout.addWidget(self.shadow_checkbox)
-
-        shadow_type_row = QHBoxLayout()
-        shadow_type_row.addWidget(QLabel("  Type:"))
-        self.shadow_type_combo = QComboBox()
-        self.shadow_type_combo.addItems(["PCF", "VSM"])
-        self.shadow_type_combo.setCurrentIndex(0)
-        self.shadow_type_combo.setEnabled(False)
-        self.shadow_type_combo.currentIndexChanged.connect(self._on_rendering_changed)
-        shadow_type_row.addWidget(self.shadow_type_combo)
-        render_layout.addLayout(shadow_type_row)
 
         tab2_layout.addWidget(render_group)
 
@@ -317,6 +285,17 @@ class PanelMixin:
         tab3 = QWidget()
         tab3_layout = QVBoxLayout()
         tab3.setLayout(tab3_layout)
+
+        # Loaded dataset (path + params), wrapped; filled by _set_dataset_info
+        loaded_group = QGroupBox("Loaded dataset")
+        loaded_layout = QVBoxLayout()
+        loaded_group.setLayout(loaded_layout)
+        self.dataset_info_label = QLabel()
+        self.dataset_info_label.setWordWrap(True)
+        self.dataset_info_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        loaded_layout.addWidget(self.dataset_info_label)
+        tab3_layout.addWidget(loaded_group)
+        self._set_dataset_info(None)
 
         # Data Parameters
         params_group = QGroupBox("Parameters")

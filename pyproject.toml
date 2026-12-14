@@ -1,12 +1,12 @@
 [project]
 name = "mndv"
-version = "3.7.16"
+version = "3.8.0"
 description = "Multi-head Native-Dimensional Visualizer: n-D point clouds seen through animated (2+rest)-D projections"
 readme = "readme.md"
-requires-python = ">=3.10,<3.13"  # Open3D 0.19 wheels stop at 3.12
+requires-python = ">=3.10,<3.13"  # Open3D 0.20 Linux/Windows wheels stop at 3.12
 dependencies = [
     "numpy>=2.2.6",
-    "open3d>=0.19.0",
+    "open3d>=0.20.0",  # 0.20: OffscreenRenderer works on macOS (Metal); Linux renders via Vulkan
     "pyqt6>=6.8",
     "pyzmq>=26.0.0",
     "pyyaml>=6.0",
@@ -14,8 +14,8 @@ dependencies = [
     "matplotlib>=3.9",
     "scipy>=1.13",
     "scikit-learn>=1.5",
-    "umap-learn>=0.5",
     "pillow>=10.0",
+    "tqdm>=4.66",
 ]
 
 [tool.uv]

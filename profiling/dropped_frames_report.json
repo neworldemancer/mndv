@@ -1,0 +1,351 @@
+{
+  "description": "Dropped (all-zero) render frames in real interactive mndv sessions, Open3D 0.20 / Vulkan on Windows. Upstream bug: https://github.com/isl-org/Open3D/issues/7646. \"dropped_recovered\" = renders that came back all-zero and were fixed by re-rendering; \"fallback_previous_frame\" = still zero after 7 retries, previous frame shown. Counts from head logs (DEBUG \"Dropped frame re-rendered\", WARNING \"still all-zero\").",
+  "system": {
+    "os": "Windows 11 Pro 10.0.26300",
+    "gpu": "NVIDIA GeForce RTX 5090, driver 610.88",
+    "open3d": "0.20.0",
+    "backend": "Filament Vulkan (API 1.4)"
+  },
+  "runs": [
+    {
+      "id": 1,
+      "date": "2026-12-11",
+      "time": "10:48-10:54",
+      "dataset": "datasets/16_heads/imdb_murs_shared/b003/frames_00001 (16 heads, 450 frames)",
+      "heads": 16,
+      "retry_limit": 7,
+      "code": "v3.8.0 (uncommitted, on 4a6922c): _render_image retry + last-valid fallback, update_geometry for same-count frames, renderers freed on resize",
+      "session": "autoplay with label filter; few resizes. MSAA x8; AA/post-processing at the then defaults (AA off, PP on) unless toggled. Logs deleted afterwards: per-head render counts not kept (only head 9: 7272).",
+      "totals": {
+        "renders": null,
+        "dropped_recovered": 4582,
+        "drop_rate_pct": null,
+        "fallback_previous_frame": 0,
+        "retries_histogram": {
+          "1": 4394,
+          "2": 187,
+          "3": 1
+        },
+        "black_frames_to_host": 0,
+        "drop_rate_pct_head9": 4.61
+      },
+      "per_head": {
+        "0": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 176,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "1": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 256,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "2": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 287,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "3": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 227,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "4": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 248,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "5": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 264,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "6": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 311,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "7": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 260,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "8": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 315,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "9": {
+          "renders": 7272,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 335,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 4.61,
+          "clean_shutdown": true
+        },
+        "10": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 311,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "11": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 299,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "12": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 287,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "13": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 307,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "14": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 340,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        },
+        "15": {
+          "renders": null,
+          "resizes": 2,
+          "renderers_created": 2,
+          "dropped_recovered": 359,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": null,
+          "clean_shutdown": true
+        }
+      }
+    },
+    {
+      "id": 2,
+      "date": "2026-12-11",
+      "time": "10:57:21-11:02:55",
+      "dataset": "datasets/16_heads/imdb_murs_shared/b003/frames_00001 (16 heads, 450 frames)",
+      "heads": 16,
+      "retry_limit": 7,
+      "code": "v3.8.0 (uncommitted, on 4a6922c): _render_image retry + last-valid fallback, update_geometry for same-count frames, renderers freed on resize",
+      "session": "interactive: many window/viewport resizes (35-37 renderers per head), autoplay, AA toggled on/off repeatedly (39 SET_RENDERING per head), label filter. Resize fix verified: no head died.",
+      "totals": {
+        "renders": 32150,
+        "dropped_recovered": 337,
+        "drop_rate_pct": 1.05,
+        "fallback_previous_frame": 0,
+        "retries_histogram": {
+          "1": 335,
+          "2": 2
+        },
+        "black_frames_to_host": 0
+      },
+      "per_head": {
+        "0": {
+          "renders": 2008,
+          "resizes": 37,
+          "renderers_created": 37,
+          "dropped_recovered": 20,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 1.0,
+          "clean_shutdown": true
+        },
+        "1": {
+          "renders": 2010,
+          "resizes": 35,
+          "renderers_created": 35,
+          "dropped_recovered": 19,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 0.95,
+          "clean_shutdown": true
+        },
+        "2": {
+          "renders": 2011,
+          "resizes": 36,
+          "renderers_created": 36,
+          "dropped_recovered": 11,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 0.55,
+          "clean_shutdown": true
+        },
+        "3": {
+          "renders": 2011,
+          "resizes": 37,
+          "renderers_created": 37,
+          "dropped_recovered": 12,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 0.6,
+          "clean_shutdown": true
+        },
+        "4": {
+          "renders": 2009,
+          "resizes": 37,
+          "renderers_created": 37,
+          "dropped_recovered": 24,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 1.19,
+          "clean_shutdown": true
+        },
+        "5": {
+          "renders": 2009,
+          "resizes": 35,
+          "renderers_created": 35,
+          "dropped_recovered": 19,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 0.95,
+          "clean_shutdown": true
+        },
+        "6": {
+          "renders": 2008,
+          "resizes": 36,
+          "renderers_created": 36,
+          "dropped_recovered": 19,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 0.95,
+          "clean_shutdown": true
+        },
+        "7": {
+          "renders": 2010,
+          "resizes": 37,
+          "renderers_created": 37,
+          "dropped_recovered": 20,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 1.0,
+          "clean_shutdown": true
+        },
+        "8": {
+          "renders": 2007,
+          "resizes": 37,
+          "renderers_created": 37,
+          "dropped_recovered": 20,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 1.0,
+          "clean_shutdown": true
+        },
+        "9": {
+          "renders": 2009,
+          "resizes": 35,
+          "renderers_created": 35,
+          "dropped_recovered": 16,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 0.8,
+          "clean_shutdown": true
+        },
+        "10": {
+          "renders": 2010,
+          "resizes": 36,
+          "renderers_created": 36,
+          "dropped_recovered": 20,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 1.0,
+          "clean_shutdown": true
+        },
+        "11": {
+          "renders": 2009,
+          "resizes": 37,
+          "renderers_created": 37,
+          "dropped_recovered": 25,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 1.24,
+          "clean_shutdown": true
+        },
+        "12": {
+          "renders": 2009,
+          "resizes": 37,
+          "renderers_created": 37,
+          "dropped_recovered": 31,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 1.54,
+          "clean_shutdown": true
+        },
+        "13": {
+          "renders": 2011,
+          "resizes": 35,
+          "renderers_created": 35,
+          "dropped_recovered": 15,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 0.75,
+          "clean_shutdown": true
+        },
+        "14": {
+          "renders": 2009,
+          "resizes": 36,
+          "renderers_created": 36,
+          "dropped_recovered": 36,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 1.79,
+          "clean_shutdown": true
+        },
+        "15": {
+          "renders": 2010,
+          "resizes": 37,
+          "renderers_created": 37,
+          "dropped_recovered": 30,
+          "fallback_previous_frame": 0,
+          "drop_rate_pct": 1.49,
+          "clean_shutdown": true
+        }
+      }
+    }
+  ],
+  "notes": [
+    "Run 2 dropped ~5x less often than run 1 (rate ~1% vs ~4.6% on head 9). Settings and interaction pattern differed (run 2: AA mostly on, more pauses/resizes), so this is not attributable to one cause.",
+    "No black frame reached the host in either run; the last-valid-frame fallback was never needed."
+  ]
+}

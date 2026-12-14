@@ -1,12 +1,11 @@
 Run Python in the mndv project.
 
-1. Use the project venv's interpreter directly (Windows host env, created by `install.bat`):
+1. Use the project venv's interpreter directly (the one env for host, render heads and display clients,
+   created by `install.bat`):
        .venv/Scripts/python.exe <args>
    If `.venv/Scripts/python.exe` is missing, ask the user to run `install.bat` (or run `uv sync`).
-   Do NOT run a bare `uv sync` inside WSL in this checkout — WSL must use `UV_PROJECT_ENVIRONMENT=.venv-wsl`.
 
-2. WSL side (render heads) — only when needed:
-       wsl bash -c "cd <wsl path of repo> && .venv-wsl/bin/python <args>"
+2. On Windows never import open3d after PyQt6 in one process (Open3D 0.20 DLL init fails) — keep them apart.
 
 3. NEVER use `conda activate` / conda.bat from bash; NEVER `cmd.exe /c` unless necessary.
 
@@ -21,4 +20,4 @@ Example uses:
    .venv/Scripts/python.exe -c "import mndv_zmq; print('OK')"
 
    # Installation self-check
-   .venv/Scripts/python.exe mndv_check.py --host
+   .venv/Scripts/python.exe mndv_check.py --host --render

@@ -170,20 +170,6 @@ class ControlsMixin:
 
     def _on_rendering_changed(self, _=None):
         """Handle any rendering setting change."""
-        # Enable/disable dependent checkboxes
-        aa_enabled = self.aa_checkbox.isChecked()
-        self.aa_temporal_checkbox.setEnabled(aa_enabled)
-        if not aa_enabled:
-            self.aa_temporal_checkbox.setChecked(False)
-
-        ao_enabled = self.ao_checkbox.isChecked()
-        self.ao_ssct_checkbox.setEnabled(ao_enabled)
-        if not ao_enabled:
-            self.ao_ssct_checkbox.setChecked(False)
-
-        shadow_enabled = self.shadow_checkbox.isChecked()
-        self.shadow_type_combo.setEnabled(shadow_enabled)
-
         # Send all rendering settings to clients
         self._broadcast_to_renderers(self._build_rendering_cmd())
         self._render_all()

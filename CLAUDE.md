@@ -50,18 +50,18 @@ Point cloud visualizer for n-dimensional scatter plot / vector field data using 
 with Open3D rendering — without explicit dimensionality reduction. Data is observed in native
 dimension through a set of (2+rest)-D projections via the `datatour` library.
 
-**Current Version:** v3.7.16 (Dec 2026) — see `CHANGELOG.md`
+**Current Version:** v3.8.0 (Dec 2026) — see `CHANGELOG.md`
 
 ---
 
 ## Setup
 
-- **Host**: Windows (PyQt6 UI + ZMQ server) — local commands are Windows commands
-- **Render clients**: WSL (Open3D offscreen rendering)
-- **Display clients**: Windows (PyQt6, sample inspection)
-- Install: `install.bat` (Windows + WSL) / `./install.sh` (macOS, Linux); launch: `mndv.bat` / `./mndv.sh`
-- Python envs (uv, from `pyproject.toml` + `uv.lock`): Windows host `.venv`, WSL render heads `.venv-wsl`
-  (same checkout) — see `docs/env_setup.md`
+- Everything runs natively (Windows here — local commands are Windows commands; also macOS / Linux):
+  - **Host**: PyQt6 UI + ZMQ server on 127.0.0.1
+  - **Render heads**: one `mndv_cli.py` process per viewport (Open3D 0.20 offscreen; never import Qt there)
+  - **Display clients**: PyQt6, sample inspection
+- Install: `install.bat` / `./install.sh`; launch: `mndv.bat` / `./mndv.sh`
+- One Python env `.venv` (uv, from `pyproject.toml` + `uv.lock`) — see `docs/env_setup.md`. No WSL.
 
 **Running Python from Claude** — use `/run_py`.
 Key rule: call the venv's `python.exe` directly — never activate anything.
@@ -75,7 +75,7 @@ Syntax check form:
 **Verify a change** (both must pass before marking a task done):
 ```bash
 .venv/Scripts/python.exe -m pytest -q          # fast smoke suite, ~2 s, no heads, writes only to tmp
-.venv/Scripts/python.exe tests/e2e_heads.py    # real host -> WSL heads -> images round trip, ~15 s (--stereo too)
+.venv/Scripts/python.exe tests/e2e_heads.py    # real host -> render heads -> 10 resizes -> images + point query, ~20 s (--stereo too)
 ```
 `e2e_heads.py` overwrites `logs/client_*` — run it in a worktree (below) when the current logs matter.
 
@@ -112,7 +112,7 @@ never touches the main checkout's `logs/`, `datasets/` or envs:
 
 ```bash
 git worktree add -b task/<name> ../mndv-<name> main
-cd ../mndv-<name> && install.bat 1            # own .venv + .venv-wsl (uv cache makes it ~1 min)
+cd ../mndv-<name> && install.bat              # own .venv (uv cache makes it ~1 min)
 # work, then: pytest + tests/e2e_heads.py, docs, commit on the branch
 git worktree remove ../mndv-<name>            # after merging
 ```
@@ -127,7 +127,7 @@ git worktree remove ../mndv-<name>            # after merging
 | `docs/architecture.md` | System diagram, data flow, design decisions, implementation notes |
 | `docs/zmq_protocol.md` | Full ZMQ command/response reference, encoding details |
 | `docs/data_format.md` | Frame, Nd data, samples pickle formats; color/norm modes |
-| `docs/env_setup.md` | Environment setup for Windows, WSL, Mac; tested versions |
+| `docs/env_setup.md` | Environment setup for Windows, macOS, Linux; troubleshooting; tested platforms |
 | `docs/file_structure.md` | All project files and directories explained |
 | `docs/datasets.md` | Dataset generator usage, config, skip logic, examples |
 | `docs/profiling.md` | Render profiler (`profiling/profile_render.py`), record format, comparing patches |

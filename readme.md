@@ -4,7 +4,7 @@ Point cloud visualizer for n-dimensional scatter plot / vector field data using 
 with Open3D rendering — without explicit dimensionality reduction. Data is observed in native
 dimension through animated (2+rest)-D projections via the `datatour` library.
 
-**Current Version:** v3.7.16 (Dec 2026)
+**Current Version:** v3.8.0 (Dec 2026)
 
 ---
 
@@ -14,28 +14,23 @@ One installer per OS. It installs [uv](https://docs.astral.sh/uv/) (a Python + p
 creates a self-contained environment from `pyproject.toml` / `uv.lock`, and finishes with a self-check.
 No conda or system Python required. Re-run it after every `git pull`.
 
+Everything runs natively on all three systems: the Qt UI and one Open3D offscreen render process per head.
+
 ### Windows 10/11
 
-The UI runs on Windows; the Open3D render heads run in **WSL** (Open3D's offscreen renderer is Linux-only).
+```bat
+git clone https://github.com/neworldemancer/mndv.git
+cd mndv
+install.bat
+mndv.bat
+```
 
-1. Have WSL with Ubuntu. If you don't: in an *administrator* terminal run `wsl --install -d Ubuntu-24.04`,
-   reboot, and open "Ubuntu" once to create your Linux user.
-2. Clone and install (cmd or PowerShell):
-   ```bat
-   git clone https://github.com/neworldemancer/mndv.git
-   cd mndv
-   install.bat
-   ```
-3. Run: `mndv.bat`
-
-### macOS / Linux
-
-Everything runs natively, no WSL involved.
+### macOS (Apple Silicon) / Linux
 
 ```bash
 git clone https://github.com/neworldemancer/mndv.git
 cd mndv
-./install.sh      # Debian/Ubuntu: may ask for sudo to apt-install OpenGL/EGL libraries
+./install.sh      # macOS: may brew-install libusb; Debian/Ubuntu: may ask for sudo to apt-install OpenGL/Vulkan libraries
 ./mndv.sh
 ```
 
@@ -43,7 +38,7 @@ The installer must end with `all checks passed`. If it doesn't, see
 [docs/env_setup.md](docs/env_setup.md#troubleshooting).
 
 More details in **[docs/env_setup.md](docs/env_setup.md)**: what the installers do, manual setup with uv,
-the Windows/WSL environment layout, and the optional PyTorch environment for FCN/CNN dataset generation.
+troubleshooting, and the optional PyTorch environment for FCN/CNN dataset generation.
 
 ### First steps
 
@@ -81,6 +76,7 @@ See `docs/data_format.md` for full format reference.
 
 | Version | Date | Highlights |
 |---------|------|------------|
+| v3.8.0 | unreleased | Native render heads on Windows too (Open3D 0.20) — WSL no longer needed |
 | v3.7.16 | Dec 2026 | Internal: modular host/display/render packages, smoke + end-to-end tests |
 | v3.7.15 | Dec 2026 | One-script install per OS (uv), native render heads on macOS/Linux |
 | v3.7.14 | Jun 2026 | Stereo parallax, Generate Examples |

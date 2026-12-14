@@ -16,7 +16,7 @@ git state (commit, branch, dirty-diff hash), settings, and timing stats (mean/me
     uv run python profiling/profile_render.py --label colleague-patch
     uv run python profiling/profile_render.py --report          # compare all records
 
-On Windows the script re-runs itself inside WSL with .venv-wsl (where the heads render).
+Renders in this process (Open3D >= 0.20 renders offscreen natively on Windows, macOS and Linux).
 """
 import argparse
 import hashlib
@@ -48,23 +48,7 @@ def _run(cmd, timeout=15):
         return ''
 
 
-# --------------------------------------------------------------------------- Windows -> WSL
-
-def _reexec_in_wsl(argv):
-    wsl_dir = _run(['wsl', '-e', 'wslpath', '-a', str(REPO).replace('\\', '/')])
-    if not wsl_dir:
-        sys.exit("WSL not available - the render heads (and this profiler) need it on Windows.")
-    win = _windows_host_info()
-    env = ('MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA GALLIUM_DRIVER=d3d12 LIBGL_ALWAYS_SOFTWARE=false '
-           'MNDV_WIN_HOST_INFO=' + _sh_quote(json.dumps(win)))
-    cmd = f'cd {_sh_quote(wsl_dir)} && {env} .venv-wsl/bin/python profiling/profile_render.py ' + \
-          ' '.join(_sh_quote(a) for a in argv)
-    sys.exit(subprocess.call(['wsl', '-e', 'bash', '-c', cmd]))
-
-
-def _sh_quote(s):
-    return "'" + str(s).replace("'", "'\\''") + "'"
-
+# --------------------------------------------------------------------------- system info
 
 def _windows_host_info():
     ps = ('$c=Get-CimInstance Win32_Processor | Select-Object -First 1; '
@@ -81,8 +65,6 @@ def _windows_host_info():
     except Exception:
         return {}
 
-
-# --------------------------------------------------------------------------- system info
 
 def _first(pattern, text, cast=str):
     m = re.search(pattern, text, re.M)
@@ -133,31 +115,45 @@ def system_info():
             info['gpu'] = None
     elif sys.platform == 'win32':
         info['windows'] = _windows_host_info()
-    host = os.environ.get('MNDV_WIN_HOST_INFO')
-    if host:
-        info['windows_host'] = json.loads(host)   # the physical machine behind WSL
     info['graphics_env'] = {k: os.environ[k] for k in
                             ('GALLIUM_DRIVER', 'MESA_D3D12_DEFAULT_ADAPTER_NAME', 'LIBGL_ALWAYS_SOFTWARE',
                              'EGL_PLATFORM', 'MESA_LOADER_DRIVER_OVERRIDE', 'XDG_SESSION_TYPE') if k in os.environ}
     return info
 
 
+def _windows_gfx_dlls():
+    """Graphics DLLs loaded in this process (Filament logs nothing to stdout on Windows)."""
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.GetModuleHandleW.restype = ctypes.c_void_p
+    return [d for d in ('vulkan-1.dll', 'nvoglv64.dll', 'amdvlk64.dll', 'igvk64.dll', 'opengl32.dll',
+                        'd3d11.dll', 'd3d12.dll') if k.GetModuleHandleW(d)]
+
+
 def graphics_api(init_log, info):
     """Best-effort description of the rendering path Open3D/Filament used."""
     low = init_log.lower()
+    if sys.platform == 'win32':
+        dlls = _windows_gfx_dlls()
+        info['windows_gfx_dlls'] = dlls
+        if 'vulkan-1.dll' in dlls:   # NVIDIA's Vulkan ICD is nvoglv64.dll (shared with its OpenGL driver)
+            low += ' vulkan (inferred from loaded vulkan-1.dll)'
     if 'vulkan' in low:
         api = 'Vulkan'
     elif 'metal' in low:
         api = 'Metal'
     else:
         api = 'OpenGL'   # Open3D's Filament build uses its OpenGL backend for offscreen rendering
-    ctx = 'EGL headless' if 'egl headless' in low else ('CGL/NSOpenGL' if sys.platform == 'darwin' else 'GLX/other')
+    ctx = 'EGL headless' if 'egl headless' in low else \
+        {'darwin': 'macOS', 'win32': 'Windows native'}.get(sys.platform, 'Linux headless')
     driver = None
-    if info.get('wsl') and info['graphics_env'].get('GALLIUM_DRIVER') == 'd3d12':
-        driver = 'Mesa d3d12 (WSLg -> DirectX 12 -> host GPU)'
-    if 'llvmpipe' in low or info['graphics_env'].get('LIBGL_ALWAYS_SOFTWARE') in ('1', 'true'):
-        driver = 'llvmpipe (software)'
-    return {'api': api, 'context': ctx, 'driver_path': driver, 'gl_renderer': info.get('gl_renderer')}
+    if api == 'OpenGL' and info.get('wsl') and info['graphics_env'].get('GALLIUM_DRIVER') == 'd3d12':
+        driver = 'Mesa d3d12 (WSLg -> DirectX 12 -> host GPU)'   # GALLIUM_DRIVER only affects OpenGL
+    if 'llvmpipe' in low or 'software device' in low or info['graphics_env'].get('LIBGL_ALWAYS_SOFTWARE') == '1':
+        driver = f'llvmpipe (software {api})'
+    device = re.search(r"Selected physical device '([^']+)'", init_log) or re.search(r'Vulkan device driver:\s*(.+)', init_log)
+    return {'api': api, 'context': ctx, 'driver_path': driver, 'gl_renderer': info.get('gl_renderer'),
+            'device': device.group(1).strip() if device else None}
 
 
 def git_state():
@@ -204,8 +200,8 @@ def ui_default_commands(show_field):
         {'cmd': 'SET_FIELD_SCALE', 'size': send(C.FIELD_SCALE_SLIDER)},
         {'cmd': 'SET_FIELD_COLOR', 'gray': send(C.FIELD_COLOR_SLIDER)},
         {'cmd': 'SET_FIELD_LINE_WIDTH', 'width': send(C.FIELD_LINE_WIDTH_SLIDER) * (1. if perspective else 10.)},
-        {'cmd': 'SET_RENDERING', 'msaa': [1, 2, 4, 8][C.MSAA_DEFAULT_INDEX], 'antialiasing': False,
-         'aa_temporal': False, 'ambient_occlusion': False, 'ao_ssct': False, 'post_processing': True,
+        {'cmd': 'SET_RENDERING', 'msaa': [1, 2, 4, 8][C.MSAA_DEFAULT_INDEX], 'antialiasing': True,
+         'aa_temporal': False, 'ambient_occlusion': False, 'ao_ssct': False, 'post_processing': False,
          'shadowing': False, 'shadow_type': 'PCF'},
         {'cmd': 'SET_POINT_MODIFIER', 'mode': 'none'},
         {'cmd': 'SET_COLOR_MODE', 'mode': 'point_id'},
@@ -235,14 +231,16 @@ def stats(ms):
 def bench(client, n_runs, warmup, step):
     for i in range(warmup):
         step(i)
-    wall, internal = [], []
+    wall, internal, blank = [], [], 0
     for i in range(n_runs):
         t0 = time.perf_counter()
         r = step(i)
         wall.append((time.perf_counter() - t0) * 1000)
         if r:
             internal.append(r[1])
-    return {'wall_ms': stats(wall), 'render_ms_internal': stats(internal) if internal else None}
+            blank += int(not np.asarray(r[0]).any())   # all-zero image = dropped frame reached the host
+    return {'wall_ms': stats(wall), 'render_ms_internal': stats(internal) if internal else None,
+            'blank_frames': blank}
 
 
 def run_profile(args):
@@ -253,13 +251,14 @@ def run_profile(args):
     log.propagate = False
     width, height = (int(v) for v in args.size.lower().split('x'))
 
-    with _CaptureFd() as cap:
-        client = mndv_cli.Open3DRenderClient(client_id=0, width=width, height=height, logger=log)
     settings = ui_default_commands(show_field=False)
-    for cmd in settings:
-        r = client._handle_command(dict(cmd))
-        if not r.get('ok', False):
-            print(f"warning: {cmd['cmd']} -> {r}")
+    with _CaptureFd() as cap:   # Filament reports backend/device at engine creation and first render
+        client = mndv_cli.Open3DRenderClient(client_id=0, width=width, height=height, logger=log)
+        bad = [(cmd['cmd'], r) for cmd in settings
+               if not (r := client._handle_command(dict(cmd))).get('ok', False)]
+        client.render(force=True)
+    for name, r in bad:
+        print(f"warning: {name} -> {r}")
 
     info = system_info()
     record = {
@@ -267,7 +266,7 @@ def run_profile(args):
         'label': args.label, 'notes': args.notes,
         'git': git_state(), 'system': info,
         'graphics': {**graphics_api(cap.text, info), 'open3d': o3d.__version__,
-                     'init_log': [l for l in cap.text.splitlines() if l.strip()][:20]},
+                     'init_log': [l for l in cap.text.splitlines() if l.strip()][:30]},
         'versions': {'numpy': np.__version__, 'open3d': o3d.__version__},
         'settings': {'size': [width, height], 'runs': args.runs, 'warmup': args.warmup, 'commands': settings},
         'results': [],
@@ -313,8 +312,8 @@ def run_profile(args):
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(records, indent=2) + '\n', encoding='utf-8')
     print(f"appended record #{len(records) - 1} to {OUT.relative_to(REPO)}")
-    sys.stdout.flush()
-    os._exit(0)   # Open3D's OffscreenRenderer destructor can segfault at interpreter exit
+    from mndv_cli_utils import hard_exit
+    hard_exit(0)   # Open3D's OffscreenRenderer destructor can crash at exit; keeps exit code on Windows
 
 
 # --------------------------------------------------------------------------- report
@@ -333,7 +332,9 @@ def report(path=OUT):
     for i, r in enumerate(recs):
         g = r['git']
         sysi = r['system']
-        gpu = (sysi.get('gpu') or (sysi.get('windows_host') or {}).get('gpus', ['?'])[0] or '?')[:28]
+        win_gpus = (sysi.get('windows') or sysi.get('windows_host') or {}).get('gpus') or []
+        real = [g for g in win_gpus if re.search('nvidia|amd|radeon|intel|arc', g, re.I)] or win_gpus or ['?']
+        gpu = (sysi.get('gpu') or real[0])[:28]
         for res in r['results']:
             fld = res.get('switch_render_field', {}).get('wall_ms', {}).get('mean')
             print(f"{i:>3} {r['timestamp'][:16]:16} {str(r['label'])[:18]:18} "
@@ -357,8 +358,6 @@ def main():
     args = ap.parse_args()
     if args.report:
         return report()
-    if sys.platform == 'win32':
-        return _reexec_in_wsl(sys.argv[1:])
     run_profile(args)
 
 

@@ -2,7 +2,7 @@
 NDV Display is built as a Qt ZMQ Host for Open3D based Render Clients.
 
 Acts as ZMQ ROUTER server on port 5555.
-Spawns WSL client processes and manages dynamic viewport grid.
+Spawns Open3D render-head processes (local, all platforms) and manages the viewport grid.
 """
 
 import sys
@@ -18,7 +18,8 @@ import yaml
 import traceback
 
 from mndv_utils import ThrottledSender, AutoFPSController
-from mndv_zmq import ZMQHostThread, get_wsl_host_ip, to_wsl_path
+from mndv_zmq import ZMQHostThread
+from mndv_constants import APP_VERSION
 
 
 def load_config(config_path=None):
@@ -112,7 +113,7 @@ from mndv_constants import (
     DEFAULT_PORT, FRAME_INDEX_THROTTLE_MS,
 )
 
-from mndv_host.common import (SCRIPT_DIR, _read_child_output)
+from mndv_host.common import (_read_child_output)
 from mndv_host.clients import ClientsMixin
 from mndv_host.filters import FiltersMixin
 from mndv_host.panel import PanelMixin
@@ -125,7 +126,7 @@ class MainWindow(ClientsMixin, FiltersMixin, PanelMixin, ControlsMixin, DataMixi
 
     def __init__(self, port=DEFAULT_PORT, config=None):
         super().__init__()
-        self.setWindowTitle("NDV Display (v3.7)")
+        self.setWindowTitle(f"NDV Display (v{APP_VERSION})")
         self.setGeometry(50, 50, 1400, 900)
         self.setWindowIcon(QIcon(str(pl.Path(__file__).parent / "ico" / "MNDV.ico")))
 
@@ -137,18 +138,8 @@ class MainWindow(ClientsMixin, FiltersMixin, PanelMixin, ControlsMixin, DataMixi
         self.initial_width = 100  # some dummy size, should be never used
         self.initial_height = 100
 
-        # Render-head processes (WSL on Windows, native on macOS/Linux)
-        self.wsl_processes = []
-        self.wsl_host_ip = None
-        self.wsl_script_dir = None
-        if sys.platform == 'win32':
-            self.wsl_script_dir = to_wsl_path(SCRIPT_DIR)
-            log.info(f" WSL script dir: {self.wsl_script_dir}")
-            try:
-                self.wsl_host_ip = get_wsl_host_ip()
-                log.info(f" Detected WSL host IP: {self.wsl_host_ip}")
-            except RuntimeError:
-                log.info(" No WSL adapter IP found; WSL heads will use localhost (mirrored networking).")
+        # Render-head processes (mndv_cli.py, run locally in this Python env)
+        self.head_processes = []
 
         # Data
         self.xyzsc_list = []
@@ -233,7 +224,7 @@ class MainWindow(ClientsMixin, FiltersMixin, PanelMixin, ControlsMixin, DataMixi
         """Handle close - shutdown clients."""
         log.info(" Closing - shutting down clients...")
 
-        for i, proc in enumerate(self.wsl_processes):
+        for i, proc in enumerate(self.head_processes):
             if proc.poll() is not None:
                 log.info(f" Client {i} had exited (code {proc.returncode}). Output:\n{_read_child_output(proc)}")
 
@@ -241,8 +232,8 @@ class MainWindow(ClientsMixin, FiltersMixin, PanelMixin, ControlsMixin, DataMixi
         self.zmq_thread.stop()
         self.zmq_thread.wait(3000)  # Wait up to 3s
 
-        # Terminate WSL processes
-        for proc in self.wsl_processes:
+        # Terminate render-head processes
+        for proc in self.head_processes:
             try:
                 proc.terminate()
                 proc.wait(timeout=2)
@@ -268,7 +259,7 @@ def main():
         args = parser.parse_args()
 
         log.info("=" * 60)
-        log.info("NDV Display Host v3.7")
+        log.info(f"NDV Display Host v{APP_VERSION}")
         log.info("=" * 60)
         log.info(f"Port: {args.port}")
 

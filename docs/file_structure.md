@@ -1,17 +1,16 @@
 # File Structure
 
-## Main Application (v3.7.16)
+## Main Application (v3.8.0)
 
 ```
 mndv.py                     # Host entry: config, logger, MainWindow (__init__/closeEvent) composed of mndv_host mixins
 mndv_data.py                # Data management (pure functions): load, save, generate frames
-mndv_zmq.py                 # ZMQHostThread: ROUTER server, queue-based send, WSL IP detection
+mndv_zmq.py                 # ZMQHostThread: ROUTER server on 127.0.0.1, queue-based send
 mndv_constants.py           # Centralized constants and slider configs (SliderConfig)
 mndv_utils.py               # ThrottledSender, AutoFPSController utilities
 mndv_widgets.py             # Reusable UI: SliderWidget, GenericSliderHandler, create_slider_group()
-mndv_cli.py                 # Render head entry (head_renderer): Open3DRenderClient — scene, camera, field lines, render loop
-mndv_cli_utils.py           # Client utilities: Frame, FrameManager, DirtyFlagsManager, CommandDispatcher
-mndv_cli_starter.sh         # Starts one render head inside WSL (Windows only; uses .venv-wsl)
+mndv_cli.py                 # Render head entry (head_renderer): one process per viewport — Open3DRenderClient: scene, camera, field lines, render loop
+mndv_cli_utils.py           # Client utilities: Frame, FrameManager, DirtyFlagsManager, CommandDispatcher, hard_exit
 mndv_check.py               # Installation self-check (imports, Open3D offscreen render)
 display_client.py           # Unified sample display client (PyQt6): window, ZMQ thread, kind -> renderer dispatch
 image_display_client.py     # Deprecated single-purpose display (kept as legacy template)
@@ -43,21 +42,20 @@ mndv_render/                # Render-head building blocks, mixed into mndv_cli.O
 
 ```
 tests/test_smoke.py         # pytest (~2 s): imports, mixin shadowing, kind routing, ZMQ commands vs docs, dataset build/load
-tests/e2e_heads.py          # host -> real render heads -> images + point query (Windows: WSL heads; else native)
+tests/e2e_heads.py          # host -> real render heads -> resizes -> images + point query
 ```
 
 ## Install & Launch Scripts
 
 ```
-install.bat                 # Windows installer: uv, .venv (host), WSL .venv-wsl (render heads), self-check
-install.sh                  # macOS / Linux / WSL installer: uv, system libs, uv sync, self-check
+install.bat                 # Windows installer: uv, uv sync (.venv), self-check
+install.sh                  # macOS / Linux installer: uv, system libs (libusb, Vulkan/Mesa), uv sync, self-check
 mndv.bat                    # Windows launcher (uv run python mndv.py)
 mndv.sh                     # macOS / Linux launcher
 m.bat, m.sh                 # Short aliases for mndv.bat / mndv.sh
 pyproject.toml, uv.lock     # Single dependency spec for all platforms
 .python-version             # Python 3.12 pin for uv
-.venv/                      # (gitignored) Host env — Windows, or everything on macOS/Linux
-.venv-wsl/                  # (gitignored) WSL render-head env on Windows machines
+.venv/                      # (gitignored) The one environment (host, render heads, display clients)
 user_conda_path.bat/.sh     # (gitignored, optional) Legacy conda env used when .venv is absent
 ```
 
@@ -66,15 +64,19 @@ user_conda_path.bat/.sh     # (gitignored, optional) Legacy conda env used when 
 ```
 profiling/profile_render.py # Render-head benchmark (render / frame-switch+render) with system info -> JSON
 profiling/render_profile.json  # Permanent profiling history (pretty JSON list, one record per run) — see docs/profiling.md
+profiling/dropped_frames_report.json  # Dropped (all-zero) frame stats from real 16-head sessions, Open3D 0.20 / Vulkan (pretty JSON)
 ```
 
 ## Dataset Generation
 
 ```
-generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN) — runs in the main `.venv` (FCN/CNN via `envs/torch`)
+generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN) — runs in the main `.venv` (FCN/CNN via `envs/torch`, UMAP via `envs/umap`)
 generate_datasets_torch.py  # PyTorch training/inference — runs in envs/torch via `uv run --project envs/torch`
 datasets_config.yml         # Dataset generation configuration (datasets, models, frame settings)
 envs/torch/                 # Isolated torch env: pyproject.toml, uv.lock, .python-version (3.14), .venv/ (gitignored)
+umap_env.py                 # run_umap(): UMAP in envs/umap via `uv run --project envs/umap` (also the script it runs there)
+envs/umap/                  # Isolated UMAP env (umap-learn + numba): pyproject.toml, uv.lock, .python-version (3.12), .venv/ (gitignored)
+example_datasets.py         # Generate Examples: catalog (EXAMPLES), example_plan() for the chooser dialog, generate_example_datasets()
 ```
 
 ## Dataset Storage
@@ -121,7 +123,7 @@ docs/
   architecture.md           # System diagram, data flow, design decisions, implementation notes
   zmq_protocol.md           # Full ZMQ command/response reference
   data_format.md            # Frame, Nd data, samples pickle formats; color/norm modes
-  env_setup.md              # Environment setup for Windows, WSL, Mac
+  env_setup.md              # Environment setup for Windows, macOS, Linux
   file_structure.md         # This file
   datasets.md               # Dataset generator usage, config, examples
   profiling.md              # Render profiler usage and record format

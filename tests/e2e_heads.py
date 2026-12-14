@@ -1,11 +1,13 @@
 """End-to-end smoke test: host UI -> render heads -> images, no clicks needed.
 
-Runs the real MainWindow offscreen, generates tiny example datasets into a scratch
-dir inside the repo (heads resolve frame paths relative to the repo root), loads one,
-waits until every head registered and sent an image, does a point query, then shuts
-everything down and removes the scratch dir.
+Runs the real MainWindow offscreen, builds a tiny example dataset (filled cube, 4D,
+--heads copies) into a scratch dir inside the repo (heads resolve frame paths relative
+to the repo root), loads it, waits until every head registered and sent an image,
+resizes the window several times (each sends RESIZE to every head, which recreates its
+renderer — the real UI does this while laying out the grid), waits for fresh images,
+does a point query, then shuts everything down and removes the scratch dir.
 
-Heads are spawned exactly as in normal use: WSL on Windows, native on macOS/Linux.
+Heads are spawned exactly as in normal use: native local processes on every OS.
 
     uv run python tests/e2e_heads.py [--heads 2] [--stereo] [--timeout 120]
 
@@ -31,6 +33,7 @@ from PyQt6.QtWidgets import QApplication, QDialog     # noqa: E402
 import example_datasets                               # noqa: E402
 import mndv                                           # noqa: E402
 import mndv_host.data_io as data_io                   # noqa: E402
+import mndv_data as nd_data                           # noqa: E402
 
 
 def main():
@@ -57,11 +60,15 @@ def main():
 
     scratch = REPO / 'scratch_e2e'
     shutil.rmtree(scratch, ignore_errors=True)
-    created = example_datasets.generate_example_datasets(
-        scratch, n_dims=4, n_heads=n_heads, n_rot=2, n_steps=10, n_points=300,
-        log_fn=lambda m: None)
-    ds_dir = scratch / created[0]
-    print(f"dataset: {ds_dir.name} ({len(created)} generated)")
+    # Generate Examples builds 1-head datasets only; build an n-head one directly from the same pieces.
+    ds_dir = scratch / f'filled_cube_4D_{n_heads}H'
+    ds_dir.mkdir(parents=True)
+    pts = example_datasets.SHAPES['filled_cube'](4, 300)
+    data = example_datasets.build_example_data(pts, n_heads)
+    nd_data.save_dataset_nd(ds_dir, data)
+    nd_data.build_frames(ds_dir, data, 2, 10, frames_id=1, log_fn=lambda m: None,
+                         rot_seed=example_datasets.ROT_SEED)
+    print(f"dataset: {ds_dir.name}")
 
     class AutoDialog:                      # stands in for the modal frames picker
         def __init__(self, *a, **k): pass
@@ -85,14 +92,20 @@ def main():
     win = Window(port=args.port)
     win.show()
     t0 = time.time()
-    state = {'loaded': False, 'queried': False, 'result': None}
+    state = {'loaded': False, 'resized': 0, 'queried': False, 'result': None}
+    n_resizes = 10
 
     def tick():
         el = time.time() - t0
         if not state['loaded'] and el > 2:
             state['loaded'] = True
             win._load_dataset(ds_dir)
-        elif state['loaded'] and not state['queried'] and len(images) >= n_views:
+        elif state['loaded'] and state['resized'] < n_resizes and len(images) >= n_views:
+            state['resized'] += 1                          # one resize per tick -> one RESIZE per head
+            win.resize(900 + 37 * state['resized'], 600 + 23 * state['resized'])
+            if state['resized'] == n_resizes:
+                images.clear()                             # require fresh images after the resizes
+        elif state['resized'] == n_resizes and not state['queried'] and len(images) >= n_views:
             state['queried'] = True
             win.zmq_thread.send_command(0, {'cmd': 'QUERY_POINT', 'x': 10, 'y': 10})
         elif state['queried'] and responses:
@@ -100,8 +113,8 @@ def main():
         elif el > args.timeout:
             state['result'] = 1
         if state['result'] is not None:
-            print(f"views={n_views} images_from={sorted(images)} shapes={list(images.values())} "
-                  f"query={responses.get(0)} t={el:.1f}s")
+            print(f"views={n_views} resizes={state['resized']} images_from={sorted(images)} "
+                  f"shapes={list(images.values())} query={responses.get(0)} t={el:.1f}s")
             timer.stop()
             win.close()
             app.quit()

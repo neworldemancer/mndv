@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from typing import Optional
 import numpy as np
 
+# Shown in window titles / startup logs (major.minor). Keep in sync with `version` in pyproject.toml.
+APP_VERSION = "3.8"
+
 
 # =============================================================================
 # ZMQ NETWORKING
@@ -89,12 +92,12 @@ POINT_SIZE_SLIDER = SliderConfig(
 
 # Field Visualization Sliders
 # Field scale: log10 mapping. divisor=100 → each integer step = 0.01 dex (~2.3%).
-# Range -350..+180 spans ~3.16e-4 .. ~63x; default 0 = 1.00x (double-click resets).
+# Range -450..+280 spans ~3.16e-5 .. ~631x; default 0 = 1.00x (double-click resets).
 FIELD_SCALE_SLIDER = SliderConfig(
     name='field_scale',
     label='Field Scale:',
-    slider_min=-350,
-    slider_max=180,
+    slider_min=-450,
+    slider_max=280,
     slider_default=0,
     display_divisor=100.0,
     send_divisor=100.0,
@@ -131,13 +134,14 @@ FIELD_LINE_WIDTH_SLIDER = SliderConfig(
 )
 
 # Stereo parallax scale: slider -100..+100 maps to scale -0.1..+0.1 (÷1000).
-# Default 0 = no parallax (double-click resets). Only active in stereo mode.
+# Default -0.017 (double-click resets), applied when a 1-head dataset is loaded as stereo;
+# otherwise the host sets the slider to 0 and disables it.
 PARALLAX_SLIDER = SliderConfig(
     name='parallax',
     label='Parallax:',
     slider_min=-100,
     slider_max=100,
-    slider_default=0,
+    slider_default=-17,
     display_divisor=1000.0,
     send_divisor=1000.0,
     display_format="{value:+.3f}",

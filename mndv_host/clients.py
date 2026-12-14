@@ -91,9 +91,9 @@ class ClientsMixin:
         log.info(f" Rebuilding: {self.num_clients} -> {num_heads} heads")
 
         # Kill excess clients if shrinking
-        while len(self.wsl_processes) > num_heads:
-            proc = self.wsl_processes.pop()
-            killed_id = len(self.wsl_processes)
+        while len(self.head_processes) > num_heads:
+            proc = self.head_processes.pop()
+            killed_id = len(self.head_processes)
             log.info(f" Killing excess client {killed_id}")
             # Send QUIT command before terminating
             self.zmq_thread.send_command(killed_id, {'cmd': 'QUIT'})
@@ -155,7 +155,7 @@ class ClientsMixin:
             self.grid_layout.setColumnStretch(c, 1)
 
         # Spawn additional clients if growing
-        old_count = len(self.wsl_processes)
+        old_count = len(self.head_processes)
         self.num_clients = num_heads
 
         # wait to let viewports initialize
@@ -169,35 +169,30 @@ class ClientsMixin:
             self.initial_height = vp.render_height
 
         for i in range(old_count, num_heads):
+            # Render head: Open3D offscreen renderer in the host's own Python env (all platforms)
+            cmd = [
+                sys.executable, str(SCRIPT_DIR / "mndv_cli.py"),
+                "--id", str(i), "--width", str(self.initial_width),
+                "--height", str(self.initial_height),
+                "--host", "127.0.0.1", "--port", str(self.port),
+            ]
+            popen_kw = dict(cwd=str(SCRIPT_DIR))
             if sys.platform == 'win32':
-                # Open3D offscreen rendering needs Linux: run the head in WSL
-                cmd = [
-                    "wsl", "bash", f"{self.wsl_script_dir}/mndv_cli_starter.sh",
-                    str(i), str(self.initial_width), str(self.initial_height),
-                    self.wsl_host_ip or "localhost", str(self.port),
-                ]
-                popen_kw = dict(creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+                popen_kw['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP
             else:
-                # macOS / Linux: run the head natively in the host's Python env
-                cmd = [
-                    sys.executable, str(SCRIPT_DIR / "mndv_cli.py"),
-                    "--id", str(i), "--width", str(self.initial_width),
-                    "--height", str(self.initial_height),
-                    "--host", "127.0.0.1", "--port", str(self.port),
-                ]
-                popen_kw = dict(cwd=str(SCRIPT_DIR), start_new_session=True)
+                popen_kw['start_new_session'] = True
             log.info(f" Starting client {i}: {' '.join(cmd)}")
 
             out = _child_output(f"client_{i}")  # stdout+stderr -> logs/client_{i}.out
             proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, **popen_kw)
             out.close()
             proc.out_path = out.name
-            self.wsl_processes.append(proc)
+            self.head_processes.append(proc)
             time.sleep(0.5)  # Stagger startups
             if proc.poll() is not None:
                 log.error(f" Client {i} failed to start (exit {proc.returncode}). Output:\n{_read_child_output(proc)}")
 
-        log.info(f" Now have {len(self.wsl_processes)} clients, {len(self.viewports)} viewports")
+        log.info(f" Now have {len(self.head_processes)} clients, {len(self.viewports)} viewports")
         
         # Initialize or update AutoFPSController
         if num_heads > 0:
@@ -387,12 +382,15 @@ class ClientsMixin:
             'cmd': 'SET_RENDERING',
             'msaa': msaa,
             'antialiasing': self.aa_checkbox.isChecked(),
-            'aa_temporal': self.aa_temporal_checkbox.isChecked(),
-            'ambient_occlusion': self.ao_checkbox.isChecked(),
-            'ao_ssct': self.ao_ssct_checkbox.isChecked(),
-            'post_processing': self.postproc_checkbox.isChecked(),
-            'shadowing': self.shadow_checkbox.isChecked(),
-            'shadow_type': self.shadow_type_combo.currentText()
+            # Post-processing (and everything that needs it: temporal AA, ambient occlusion) and shadows are off:
+            # its tone mapping and dithering alter the data colours, and the points are unlit. The head still
+            # accepts these fields.
+            'aa_temporal': False,
+            'ambient_occlusion': False,
+            'ao_ssct': False,
+            'post_processing': False,
+            'shadowing': False,   # unlit points: shadows change nothing (measured)
+            'shadow_type': 'PCF',
         }
 
     # =========================================================================

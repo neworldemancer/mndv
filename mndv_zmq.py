@@ -1,10 +1,7 @@
-"""ZMQ host thread and WSL IP detection for MNDV Display."""
+"""ZMQ host thread (ROUTER server) for MNDV Display."""
 
 import zmq
 import json
-import re
-import subprocess
-import sys
 import time
 import logging
 import traceback
@@ -15,52 +12,6 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from mndv_constants import DEFAULT_PORT
 
 log = logging.getLogger("host")
-
-
-def get_wsl_host_ip():
-    """Parse ipconfig to find the WSL adapter IPv4 address (Windows only).
-
-    Raises RuntimeError when not on Windows or no WSL adapter exists
-    (e.g. WSL mirrored networking, where localhost works).
-    """
-    if sys.platform != 'win32':
-        raise RuntimeError("WSL host IP only exists on Windows")
-    try:
-        result = subprocess.run(['ipconfig'], capture_output=True, text=True)
-    except OSError as e:
-        raise RuntimeError(f"ipconfig failed: {e}") from e
-
-    lines = result.stdout.split('\n')
-    in_wsl_section = False
-
-    for line in lines:
-        # Look for WSL adapter section
-        if 'WSL' in line and 'adapter' in line.lower():
-            in_wsl_section = True
-            continue
-
-        # Look for IPv4 in WSL section
-        if in_wsl_section and 'IPv4' in line:  # 'IPv4 Address' / localized variants
-            # Extract IP: "   IPv4 Address. . . . . . . . . . . : 172.19.208.1"
-            match = re.search(r':\s*(\d+\.\d+\.\d+\.\d+)', line)
-            if match:
-                return match.group(1)
-
-    raise RuntimeError("Could not find WSL adapter IP in ipconfig output")
-
-
-def to_wsl_path(win_path) -> str:
-    """Translate a Windows path to its WSL path via `wslpath` (falls back to /mnt/<drive>/...)."""
-    p = str(win_path).replace('\\', '/')
-    try:
-        out = subprocess.run(['wsl', '-e', 'wslpath', '-a', p],
-                             capture_output=True, text=True, timeout=30, check=True).stdout.strip()
-        if out:
-            return out
-    except (OSError, subprocess.SubprocessError):
-        pass
-    drive, rest = p.split(':', 1)
-    return f"/mnt/{drive.lower()}{rest}"
 
 
 class ZMQHostThread(QThread):
@@ -81,11 +32,6 @@ class ZMQHostThread(QThread):
         zmq_config = self.config.get('zmq', {})
         self.poll_timeout_ms = zmq_config.get('poll_timeout_ms', 100)
         self.port_retry_count = zmq_config.get('port_retry_count', 1000)
-
-        try:
-            self.ip = get_wsl_host_ip()
-        except RuntimeError:
-            pass
 
         self.running = False
         self.cleaning_up = False
@@ -115,11 +61,10 @@ class ZMQHostThread(QThread):
         self.socket.setsockopt(zmq.RCVHWM, 0)  # No recv high-water mark
 
         # Try binding, incrementing port if in use
-        # Bind to all interfaces so both WSL clients and local display clients can connect
+        # All clients (render heads, display clients) are local processes: bind loopback only
         for attempt in range(self.port_retry_count):
             try:
-                # self.socket.bind(f"tcp://0.0.0.0:{self.port}")
-                self.socket.bind(f"tcp://*:{self.port}")
+                self.socket.bind(f"tcp://127.0.0.1:{self.port}")
                 break
             except zmq.ZMQError as e:
                 if e.errno == zmq.EADDRINUSE and attempt < self.port_retry_count - 1:

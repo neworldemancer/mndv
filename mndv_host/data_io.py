@@ -1,17 +1,22 @@
 """Dataset generation, save/load, frames build/load"""
 
+import html
+import subprocess
+import sys
 import time
 
 import pathlib as pl
 from PyQt6.QtWidgets import (QApplication, QFileDialog, QDialog)
+from PyQt6.QtCore import Qt
 
 import mndv_data as nd_data
 
 
 # Import centralized constants
 
-from mndv_host.dialogs import BatchChoiceDialog, DatasetDialog
-from mndv_host.common import (log, DATASETS_DIR)
+from mndv_constants import PARALLAX_SLIDER
+from mndv_host.dialogs import BatchChoiceDialog, DatasetDialog, ExamplesDialog
+from mndv_host.common import (log, SCRIPT_DIR, DATASETS_DIR)
 
 
 class DataMixin:
@@ -28,6 +33,7 @@ class DataMixin:
             self.loaded_data = None
             self.current_ds_dir = None
             self.current_frames_id = None
+            self._set_dataset_info(None)
             self.array_slider.setRange(0, 0)
             self.array_slider.setValue(0)
             log.info(f" All clients destroyed, no data generated")
@@ -42,35 +48,54 @@ class DataMixin:
         self._load_dataset(ds_dir)
 
     def _generate_examples(self):
-        """Generate the canonical datatour example datasets for current Dims x Heads.
+        """Generate Examples: chooser dialog, then build the selected example datasets.
 
-        Builds one dataset per shape under datasets/<name>_<N>D_<H>H/ — each with
-        4 scaled layers, a ~10deg rotation field, and a distance charge. Fixed-dim
-        shapes (cube 5D, table 4D) are always built; parametric shapes use the
-        Dims field. Existing datasets are skipped. Frames are pre-built with a
-        shared rotation seed so all heads share the same projection.
+        Always 1 head. Geometric shapes at 3D, 4D, 5D + the dialog's extra dimension (not the Data
+        tab's Dims); each has 4 scaled layers, a ~10deg rotation field and a distance charge, with
+        frames pre-built. Points and frames (Rots x Steps) come from the Data tab. Neural-network
+        embeddings (opt-in) run generate_datasets.py --dims <extra> in the background.
         """
         import example_datasets
 
-        n_dims = int(self.dims_input.text() or "10")
-        n_heads = int(self.heads_input.text() or "1")
         n_points = int(self.points_input.text() or "1000")
         n_rot = int(self.n_rot_input.text() or "10")
         n_steps = int(self.n_steps_input.text() or "180")
 
-        if n_heads < 1:
-            log.info(" Need at least 1 head to generate examples")
-            return
-
         DATASETS_DIR.mkdir(parents=True, exist_ok=True)
-        log.info(f" Generating example datasets: {n_dims}D x {n_heads}H "
+        dlg = ExamplesDialog(n_points, n_rot, n_steps, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        extra_dim = dlg.extra_dim()
+        if dlg.nn_selected():
+            self._start_nn_examples(extra_dim)
+        keys = dlg.selected_examples()
+        if not keys:
+            return
+        log.info(f" Generating example datasets {keys}: 3/4/5D + {extra_dim}D, 1 head "
                  f"(frames {n_rot}x{n_steps}) — this may take a while...")
-        created = example_datasets.generate_example_datasets(
-            DATASETS_DIR, n_dims, n_heads,
-            n_rot=n_rot, n_steps=n_steps, n_points=n_points,
-            force=False, log_fn=lambda m: log.info(m),
-        )
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            created = example_datasets.generate_example_datasets(
+                DATASETS_DIR, extra_dim,
+                n_rot=n_rot, n_steps=n_steps, n_points=n_points,
+                force=False, log_fn=lambda m: log.info(m), examples=keys,
+            )
+        finally:
+            QApplication.restoreOverrideCursor()
         log.info(f" Done — {len(created)} example datasets created")
+        self.statusBar().showMessage(f"Generated {len(created)} example datasets in datasets/ — use Data → Load...", 10000)
+
+    def _start_nn_examples(self, n_dims):
+        """Run generate_datasets.py --dims n_dims (PCA / UMAP / FCN / CNN embeddings from
+        datasets_config.yml) in the background."""
+        proc = getattr(self, '_nn_examples_proc', None)
+        if proc is not None and proc.poll() is None:
+            log.info(" Neural-network examples are already being generated")
+            return
+        self._nn_examples_proc = subprocess.Popen(
+            [sys.executable, str(SCRIPT_DIR / 'generate_datasets.py'), '--dims', str(n_dims)], cwd=str(SCRIPT_DIR))
+        log.info(f" Started neural-network example generation ({n_dims}D) in the background "
+                 "(generate_datasets.py); progress in this terminal and logs/generate_datasets_*.log")
 
     def _on_save_data(self):
         """Create new dataset with Nd point cloud data.
@@ -199,6 +224,8 @@ class DataMixin:
             self.head_source = list(range(num_heads))
             self.head_eye = [0] * num_heads
         display_heads = len(self.head_source)
+        # Parallax only applies to stereo views: default -0.017 there, 0 (and disabled) otherwise.
+        self.parallax_widget.setValue(PARALLAX_SLIDER.slider_default if self.stereo_mode else 0)
         self.parallax_widget.setEnabled(self.stereo_mode)
 
         # Update UI with selected params
@@ -256,6 +283,9 @@ class DataMixin:
             self.array_slider.setRange(0, num_frames - 1)
             self.array_slider.setValue(0)
 
+        self._set_dataset_info(ds_dir, num_heads, n_samples, n_dims, self.current_frames_id,
+                               n_rot, n_steps, self.stereo_mode)
+
         # Wait for clients to connect (renderers = display heads, stereo => 2)
         expected_clients = display_heads + len(self.display_processes)
         if self.zmq_thread._client_count < expected_clients:
@@ -273,6 +303,24 @@ class DataMixin:
 
         # Load frames into renderers
         self._load_norm_frames()
+
+    def _set_dataset_info(self, ds_dir, n_heads=0, n_points=0, n_dims=0, frames_id=None,
+                          n_rot=0, n_steps=0, stereo=False):
+        """Show which dataset is loaded, with its params, on the Data tab (None = nothing loaded)."""
+        if ds_dir is None:
+            self.dataset_info_label.setText("No dataset loaded")
+            return
+        ds_dir = pl.Path(ds_dir)
+        try:
+            name = ds_dir.resolve().relative_to(DATASETS_DIR.resolve()).as_posix()
+        except ValueError:
+            name = ds_dir.as_posix()
+        views = " (stereo, 2 views)" if stereo else ""
+        frames = (f"frames_{frames_id:05d}: {n_rot} rot × {n_steps} steps = {n_rot * n_steps} frames"
+                  if frames_id is not None else "no frames")
+        self.dataset_info_label.setText(
+            f"<b>{html.escape(name)}</b><br>{n_heads} head{'' if n_heads == 1 else 's'}{views} · {n_points:,} points · {n_dims} dims<br>{frames}")
+        self.dataset_info_label.setToolTip(str(ds_dir))
 
     def _build_frames(self):
         """Build frame projections for current dataset and frames_id.

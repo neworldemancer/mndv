@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# mNDV installer for macOS, Linux and WSL (WSL part is also called by install.bat).
+# mNDV installer for macOS and Linux (Windows: install.bat).
 #   ./install.sh            install / update everything, then run a self-check
 # Re-run after every `git pull`.
 set -euo pipefail
@@ -8,7 +8,6 @@ cd "$(dirname "$0")"
 say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 warn() { printf '\033[33m!! %s\033[0m\n' "$*"; }
 
-IS_WSL=0; grep -qi microsoft /proc/version 2>/dev/null && IS_WSL=1
 OS=$(uname -s)
 
 # 1. uv (Python + package manager)
@@ -19,9 +18,21 @@ if ! command -v uv >/dev/null; then
 fi
 
 # 2. System libraries for Open3D offscreen rendering (+ Qt on desktop Linux)
-if [ "$OS" = Linux ]; then
-    pkgs=(libgomp1 libegl1 libgl1 libgl1-mesa-dri)
-    [ $IS_WSL = 0 ] && pkgs+=(libxcb-cursor0)
+if [ "$OS" = Darwin ]; then
+    # The Open3D 0.20 macOS wheel links /opt/homebrew/opt/libusb (import fails without it)
+    if [ ! -e /opt/homebrew/opt/libusb/lib/libusb-1.0.0.dylib ]; then
+        if command -v brew >/dev/null; then
+            say "Installing libusb (Homebrew, needed by Open3D)"
+            brew install libusb
+        else
+            warn "Open3D needs Homebrew's libusb: install Homebrew (https://brew.sh), run 'brew install libusb', re-run."
+        fi
+    fi
+elif [ "$OS" = Linux ]; then
+    # Open3D 0.20 renders headless through Vulkan on Linux (Mesa: GPU drivers + lavapipe software fallback)
+    # (the 0.20 Linux wheel also links libusb-1.0, like the macOS one)
+    # + libxcb-cursor0 for the Qt UI
+    pkgs=(libgomp1 libusb-1.0-0 libegl1 libgl1 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers libxcb-cursor0)
     if command -v dpkg >/dev/null; then
         missing=(); for p in "${pkgs[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
         if [ ${#missing[@]} -gt 0 ]; then
@@ -29,33 +40,17 @@ if [ "$OS" = Linux ]; then
             sudo apt-get update && sudo apt-get install -y "${missing[@]}"
         fi
     else
-        warn "Not a Debian/Ubuntu system: make sure the equivalents of ${pkgs[*]} are installed (OpenMP, EGL/OpenGL, Mesa drivers)."
+        warn "Not a Debian/Ubuntu system: make sure the equivalents of ${pkgs[*]} are installed (OpenMP, EGL/OpenGL, Vulkan, Mesa drivers)."
     fi
 fi
 
-# 3. WSL specifics: separate env (Windows owns .venv), mount options, GPU hint
-if [ $IS_WSL = 1 ]; then
-    export UV_PROJECT_ENVIRONMENT=.venv-wsl
-    if ! grep -qs metadata /etc/wsl.conf; then
-        warn "/etc/wsl.conf has no 'metadata' automount option. If the install or renderers fail, add:"
-        printf '    [automount]\n    options = "metadata,umask=22,fmask=11"\n  then run "wsl --shutdown" in Windows and re-run the installer.\n'
-    fi
-    if [ -d /usr/lib/wsl/lib ]; then
-        export MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA GALLIUM_DRIVER=d3d12 LIBGL_ALWAYS_SOFTWARE=false
-    fi
-fi
-
-# 4. Python environment from pyproject.toml / uv.lock
-say "Syncing Python environment (${UV_PROJECT_ENVIRONMENT:-.venv})"
+# 3. Python environment from pyproject.toml / uv.lock
+say "Syncing Python environment (.venv)"
 uv sync
 
-# 5. Self-check: WSL only renders; macOS/Linux run host + renderers
+# 4. Self-check (Open3D offscreen render + host imports)
 say "Self-check"
-if [ $IS_WSL = 1 ]; then
-    uv run --no-sync python mndv_check.py --render
-else
-    uv run --no-sync python mndv_check.py --host --render
-fi
+uv run --no-sync python mndv_check.py --host --render
 
 say "Done."
-[ $IS_WSL = 1 ] || echo "Start with:  ./mndv.sh"
+echo "Start with:  ./mndv.sh"

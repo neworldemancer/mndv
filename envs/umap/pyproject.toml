@@ -1,0 +1,17 @@
+# Isolated UMAP env (umap-learn + numba/llvmlite), kept out of the main env (Open3D/Qt) on purpose,
+# like envs/torch. Used through umap_env.run_umap(), which runs
+#   uv run --project envs/umap python umap_env.py <in.pkl> <out.pkl>
+# Created by uv on first use (~1 min); env lives in envs/umap/.venv.
+# Callers: example_datasets (MNIST UMAP example), generate_datasets.py (model type 'umap').
+[project]
+name = "mndv-umap"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "umap-learn>=0.5",
+    "numpy>=2.0",
+]
+
+[tool.uv]
+package = false
+python-preference = "only-managed"

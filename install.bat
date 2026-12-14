@@ -1,41 +1,26 @@
 @echo off
-rem mNDV installer for Windows: Qt host on Windows (.venv) + Open3D render heads in WSL (.venv-wsl).
+rem mNDV installer for Windows (Qt host + Open3D render heads, all native).
 rem Double-click, or run from cmd. Re-run after every "git pull".
 setlocal
 cd /d "%~dp0"
 
-echo == [1/4] uv (Python + package manager)
+echo == [1/2] uv (Python + package manager)
 where uv >nul 2>nul
 if errorlevel 1 (
     powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex" || goto :fail
     set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 )
 
-rem A Linux-layout .venv here is the old WSL env (WSL now uses .venv-wsl): remove it.
+rem A Linux-layout .venv here is a leftover from the old WSL setup: remove it.
 if exist ".venv\pyvenv.cfg" if not exist ".venv\Scripts\" (
-    echo Removing old WSL environment in .venv ^(WSL now uses .venv-wsl^)
+    echo Removing old Linux-layout .venv ^(left from the WSL setup^)
     rmdir /s /q .venv
 )
+if exist ".venv-wsl\" echo Note: .venv-wsl is no longer used ^(render heads run natively now^) - you can delete it.
 
-echo == [2/4] Windows host environment (.venv)
+echo == [2/2] Python environment (.venv) + self-check
 uv sync || goto :fail
-uv run --no-sync python mndv_check.py --host || goto :fail
-
-echo == [3/4] WSL
-wsl.exe -e true >nul 2>nul
-if errorlevel 1 (
-    echo.
-    echo WSL with a Linux distribution is required for the render heads.
-    echo In an *administrator* terminal run:   wsl --install -d Ubuntu-24.04
-    echo reboot, open "Ubuntu" once to create your user, then run install.bat again.
-    goto :fail
-)
-set "WIN_DIR=%CD:\=/%"
-for /f "delims=" %%p in ('wsl.exe -e wslpath -a "%WIN_DIR%"') do set "WSL_DIR=%%p"
-if not defined WSL_DIR goto :fail
-
-echo == [4/4] WSL render environment (.venv-wsl)
-wsl.exe -e bash "%WSL_DIR%/install.sh" || goto :fail
+uv run --no-sync python mndv_check.py --host --render || goto :fail
 
 echo.
 echo == Done. Start with:  mndv.bat

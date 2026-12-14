@@ -19,8 +19,7 @@ class PickingMixin:
         if self.renderer is None or self.cloud is None:
             return -1
 
-        points = np.asarray(self.cloud.points)
-        n_points = len(points)
+        n_points = len(self.cloud.point.positions)
         if n_points == 0:
             return -1
 
@@ -37,12 +36,12 @@ class PickingMixin:
             r = (indices & 0xFF) / 255.0
             g = ((indices >> 8) & 0xFF) / 255.0
             b = ((indices >> 16) & 0xFF) / 255.0
-            id_colors = np.stack([r, g, b], axis=1)
+            id_colors = np.stack([r, g, b], axis=1).astype(np.float32)
 
-            # Create ID point cloud
-            id_cloud = o3d.geometry.PointCloud()
-            id_cloud.points = self.cloud.points
-            id_cloud.colors = o3d.utility.Vector3dVector(id_colors)
+            # Create ID point cloud (rendered and removed below, while id_cloud is alive)
+            id_cloud = o3d.t.geometry.PointCloud()
+            id_cloud.point.positions = self.cloud.point.positions
+            id_cloud.point.colors = o3d.core.Tensor(id_colors)
 
             # Create unlit material for ID rendering
             id_material = o3d.visualization.rendering.MaterialRecord()
@@ -70,9 +69,8 @@ class PickingMixin:
             # Ensure camera is up to date
             self._update_camera()
 
-            # Render ID map
-            img = self.renderer.render_to_image()
-            img_array = np.asarray(img).copy()  # Copy before restoring scene
+            # Render ID map (an all-zero dropped frame would decode as point 0 everywhere)
+            img_array = self._render_image(fallback=False)  # None if every attempt was all-zero
 
         except Exception as e:
             self.log.exception(f"Query point failed during ID render: {e}")
@@ -99,7 +97,7 @@ class PickingMixin:
             self._dirty.set_dirty('rendering')
             self._apply_rendering_settings()
 
-        # Process the captured image
+        # Process the captured image (None: failed / dropped ID render -> no point, never "point 0")
         if img_array is None:
             return -1
 
