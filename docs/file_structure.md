@@ -23,7 +23,7 @@ external/sample_display.py  # MuRS-side sample_display schema (read-only referen
 ```
 mndv_host/                  # Host building blocks, mixed into mndv.MainWindow
   common.py                 #   paths (SCRIPT_DIR = repo root), 'host' logger, child .out helpers
-  dialogs.py                #   DatasetDialog (frames picker), BatchChoiceDialog
+  dialogs.py                #   DatasetDialog (frames picker), BatchChoiceDialog, ExamplesDialog (Generate Examples chooser)
   viewport.py               #   ViewportWidget (one head's image + mouse camera control)
   clients.py                #   ClientsMixin: spawn/kill heads + display clients, ZMQ callbacks, settings sync
   filters.py                #   FiltersMixin: Filter tab, charge percentile, point masks
@@ -127,6 +127,7 @@ docs/
   file_structure.md         # This file
   datasets.md               # Dataset generator usage, config, examples
   profiling.md              # Render profiler usage and record format
+  img/architecture.svg      # Architecture diagram (processes, modules, ZMQ messages, dataset files)
 ```
 
 ## Tasks

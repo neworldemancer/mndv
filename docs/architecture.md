@@ -2,6 +2,10 @@
 
 ## System Diagram
 
+![mNDV architecture](img/architecture.svg)
+
+The same in plain text:
+
 All processes run locally on one machine (Windows, macOS or Linux) and talk over ZMQ on `127.0.0.1`.
 
 ```
@@ -24,7 +28,7 @@ Qt Host (mndv.py)                    Render heads (mndv_cli.py, 1 process each)
                                      +------------------+
 ```
 
-## Code Organization (v3.7.16)
+## Code Organization (since v3.7.16)
 
 The three processes each have a thin entry module plus a package of single-concern modules:
 
@@ -103,7 +107,7 @@ pure move (method sources verified identical); only repo-root path lookups were 
 - Pre-generated datasets stored in `datasets/{dsname}/`
 - Frame files: `frames_{id}/h{head}_{norm}.pkl` per head/norm combination
 - `frames_info.pkl` indexes available n_rot/n_steps configurations
-- Custom data frames generated on-demand to `temp/`
+- Custom data: frames are built on demand into `frames_{id}/` inside the loaded dataset directory (`temp/` only holds generate_datasets.py torch scratch files)
 
 **ZMQ port auto-increment:**
 - If default port (5555) is in use, automatically tries next port (up to 1000 attempts)

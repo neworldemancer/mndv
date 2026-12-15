@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="810" viewBox="0 0 1200 810" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+    <style>
+      .t  { font-size: 17px; font-weight: 600; fill: #1a1a1a; }
+      .s  { font-size: 12px; fill: #555; }
+      .m  { font-family: Consolas, Menlo, monospace; font-size: 12.5px; fill: #1a1a1a; }
+      .d  { font-size: 12px; fill: #444; }
+      .lb { font-size: 12px; fill: #333; }
+      .lm { font-family: Consolas, Menlo, monospace; font-size: 11.5px; fill: #333; }
+      .ln { stroke: #444; stroke-width: 1.6; fill: none; marker-end: url(#arr); }
+      .dash { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="810" fill="#ffffff"/>
+
+  <text x="30" y="38" font-size="22" font-weight="700" fill="#1a1a1a">mNDV architecture</text>
+  <text x="235" y="38" class="s">v3.8 · separate local processes talking ZMQ over 127.0.0.1</text>
+
+  <!-- ================= HOST ================= -->
+  <rect x="30" y="60" width="440" height="440" rx="10" fill="#eaf1fd" stroke="#3b6fd8" stroke-width="2"/>
+  <text x="48" y="86" class="t">Host — mndv.py</text>
+  <text x="48" y="104" class="s">PyQt6 · MainWindow = mixins from mndv_host/ + QMainWindow</text>
+
+  <!-- viewports -->
+  <g>
+    <rect x="48" y="118" width="95" height="58" rx="5" fill="#fff" stroke="#3b6fd8"/>
+    <rect x="151" y="118" width="95" height="58" rx="5" fill="#fff" stroke="#3b6fd8"/>
+    <rect x="48" y="184" width="95" height="58" rx="5" fill="#fff" stroke="#3b6fd8"/>
+    <rect x="151" y="184" width="95" height="58" rx="5" fill="#fff" stroke="#3b6fd8"/>
+    <text x="95" y="145" text-anchor="middle" class="d">Viewport 0</text>
+    <text x="198" y="145" text-anchor="middle" class="d">Viewport 1</text>
+    <text x="95" y="211" text-anchor="middle" class="d">Viewport 2</text>
+    <text x="198" y="211" text-anchor="middle" class="d">Viewport …</text>
+    <text x="95" y="162" text-anchor="middle" class="s">image of head 0</text>
+    <text x="198" y="162" text-anchor="middle" class="s">image of head 1</text>
+    <text x="48" y="258" class="s">viewport.py: mouse → camera, middle-click → pick</text>
+  </g>
+
+  <!-- control panel -->
+  <rect x="262" y="118" width="190" height="124" rx="5" fill="#fff" stroke="#3b6fd8"/>
+  <text x="274" y="138" class="d" font-weight="600">Control panel</text>
+  <text x="274" y="158" class="s">Display · View · Data · Filter tabs</text>
+  <text x="274" y="176" class="s">Array Index, Auto Play / FPS</text>
+  <text x="274" y="194" class="s">point size, color, field</text>
+  <text x="274" y="212" class="s">parallax (stereo)</text>
+  <text x="274" y="232" class="lm">panel.py · controls.py</text>
+
+  <!-- mixins -->
+  <rect x="48" y="272" width="404" height="140" rx="5" fill="#fff" stroke="#3b6fd8"/>
+  <text x="60" y="292" class="m">clients.py </text><text x="170" y="292" class="d">spawn/kill heads + displays, ZMQ callbacks</text>
+  <text x="60" y="314" class="m">filters.py </text><text x="170" y="314" class="d">label masks, charge percentile</text>
+  <text x="60" y="336" class="m">data_io.py </text><text x="170" y="336" class="d">load/save datasets, build frames</text>
+  <text x="60" y="358" class="m">dialogs.py </text><text x="170" y="358" class="d">frames picker, Generate Examples</text>
+  <text x="60" y="380" class="m">mndv_data.py</text><text x="170" y="380" class="d">pure data helpers (datatour frames)</text>
+  <text x="60" y="402" class="m">mndv_widgets.py</text><text x="170" y="402" class="d">sliders, shared UI pieces</text>
+
+  <!-- zmq -->
+  <rect x="48" y="424" width="404" height="60" rx="5" fill="#d6e4fb" stroke="#3b6fd8"/>
+  <text x="60" y="446" class="m" font-weight="600">mndv_zmq.py  ZMQHostThread</text>
+  <text x="60" y="468" class="d">ROUTER on 127.0.0.1:5555 (next free port) · send queue</text>
+
+  <!-- ================= HEADS ================= -->
+  <rect x="716" y="76" width="454" height="236" rx="10" fill="#e6f4ea" stroke="#2e8b57" stroke-width="1.5"/>
+  <rect x="708" y="68" width="454" height="236" rx="10" fill="#e6f4ea" stroke="#2e8b57" stroke-width="1.5"/>
+  <rect x="700" y="60" width="454" height="236" rx="10" fill="#e6f4ea" stroke="#2e8b57" stroke-width="2"/>
+  <text x="718" y="86" class="t">Render heads — mndv_cli.py  × N</text>
+  <text x="718" y="104" class="s">one process per viewport · ZMQ DEALER · no Qt here</text>
+  <rect x="718" y="116" width="418" height="164" rx="5" fill="#fff" stroke="#2e8b57"/>
+  <text x="730" y="137" class="m" font-weight="600">Open3DRenderClient</text>
+  <text x="730" y="156" class="d">scene, camera, field lines, render loop, frames</text>
+  <text x="730" y="182" class="m">mndv_render/commands.py</text>
+  <text x="730" y="200" class="d">CommandsMixin: one _cmd_* handler per ZMQ command</text>
+  <text x="730" y="226" class="m">mndv_render/picking.py</text>
+  <text x="730" y="244" class="d">PickingMixin: ID-map render → point index</text>
+  <text x="730" y="270" class="d" font-weight="600">Open3D 0.20 OffscreenRenderer</text>
+
+  <!-- ================= DISPLAY ================= -->
+  <rect x="700" y="352" width="420" height="148" rx="10" fill="#f3e9fb" stroke="#8e44ad" stroke-width="2"/>
+  <text x="718" y="378" class="t">Display client — display_client.py</text>
+  <text x="718" y="396" class="s">PyQt6 window · ZMQ DEALER · shows the picked sample</text>
+  <rect x="718" y="408" width="384" height="76" rx="5" fill="#fff" stroke="#8e44ad"/>
+  <text x="730" y="428" class="m">mndv_display/</text>
+  <text x="730" y="448" class="d">generic · tabular · text · timeseries</text>
+  <text x="730" y="470" class="s">renderer chosen by the file's sample_display_kind</text>
+
+  <!-- ================= GENERATORS ================= -->
+  <rect x="30" y="580" width="330" height="160" rx="10" fill="#fff4e5" stroke="#d9822b" stroke-width="2"/>
+  <text x="48" y="606" class="t">Dataset generators</text>
+  <text x="48" y="632" class="m">example_datasets.py</text>
+  <text x="48" y="650" class="d">Generate Examples: shapes 3/4/5D + extra</text>
+  <text x="48" y="676" class="m">generate_datasets.py</text>
+  <text x="48" y="694" class="d">PCA · UMAP · FCN · CNN embeddings</text>
+  <text x="48" y="720" class="m">envs/torch · envs/umap</text>
+  <text x="48" y="735" class="s">isolated uv envs, run as subprocesses</text>
+
+  <!-- ================= DISK ================= -->
+  <rect x="400" y="580" width="770" height="160" rx="10" fill="#f4f4f4" stroke="#777" stroke-width="2"/>
+  <text x="418" y="606" class="t">datasets/&lt;name&gt;/</text>
+  <text x="418" y="634" class="m">nd.pkl</text>
+  <text x="640" y="634" class="d">Nd points per head, labels, colors, vector fields</text>
+  <text x="418" y="660" class="m">samples.npz</text>
+  <text x="640" y="660" class="d">the sample behind each point (images, text, series…)</text>
+  <text x="418" y="686" class="m">frames_info.pkl</text>
+  <text x="640" y="686" class="d">index of built frame sets (n_rot × n_steps)</text>
+  <text x="418" y="712" class="m">frames_&lt;id&gt;/h&lt;head&gt;_&lt;norm&gt;.pkl</text>
+  <text x="640" y="712" class="d">datatour 3D projections: one per frame of the tour</text>
+
+  <!-- ================= ARROWS ================= -->
+  <!-- host -> heads commands -->
+  <path class="ln" d="M470,140 L696,140"/>
+  <text x="583" y="122" text-anchor="middle" class="lm">SET_CAMERA, SET_FRAME_INDEX,</text>
+  <text x="583" y="134" text-anchor="middle" class="lm">RENDER, QUERY_POINT, …</text>
+  <!-- heads -> host responses -->
+  <path class="ln" d="M700,230 L474,230"/>
+  <text x="587" y="212" text-anchor="middle" class="lm">rendered image,</text>
+  <text x="587" y="224" text-anchor="middle" class="lm">point_index</text>
+  <!-- host -> display -->
+  <path class="ln" d="M470,430 L696,430"/>
+  <text x="583" y="412" text-anchor="middle" class="lm">LOAD_SAMPLES,</text>
+  <text x="583" y="424" text-anchor="middle" class="lm">POINT_QUERY(point_id)</text>
+
+  <!-- host data_io <-> disk -->
+  <path class="ln" style="marker-start:url(#arr)" d="M330,500 L500,576"/>
+  <text x="430" y="530" class="lb">read/write nd.pkl,</text>
+  <text x="430" y="545" class="lb">build frames</text>
+  <!-- host -> generators -->
+  <path class="ln dash" d="M120,500 L120,576"/>
+  <text x="128" y="540" class="lb">Generate Examples /</text>
+  <text x="128" y="555" class="lb">NN examples (--dims)</text>
+  <!-- generators -> disk -->
+  <path class="ln" d="M360,660 L396,660"/>
+  <!-- disk -> display -->
+  <path class="ln" d="M910,580 L910,504"/>
+  <text x="918" y="548" class="lb">reads samples.npz</text>
+  <!-- disk -> heads (right edge) -->
+  <path class="ln" d="M1170,580 L1170,330 L1162,316"/>
+  <text x="1182" y="455" class="lb" transform="rotate(-90 1182 455)" text-anchor="middle">head loads its frames_&lt;id&gt;/h&lt;i&gt;_*.pkl</text>
+
+  <!-- footer -->
+  <text x="30" y="772" class="s">Open3D and PyQt6 never share a process (on Windows Open3D 0.20 can't load after PyQt6), and a crashed head can't take down the UI.</text>
+  <text x="30" y="792" class="s">Protocol: docs/zmq_protocol.md · file formats: docs/data_format.md</text>
+</svg>
