@@ -2,11 +2,9 @@
 
 
 import numpy as np
-from PyQt6.QtWidgets import (QLabel)
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QPixmap, QImage
-
-
+from PyQt6.QtGui import QImage, QPixmap
+from PyQt6.QtWidgets import QLabel
 
 # Import centralized constants
 
@@ -249,7 +247,6 @@ class ViewportWidget(QLabel):
     def _do_resize(self):
         """Actually send resize command after debounce delay."""
         if self._pending_width != self.render_width or self._pending_height != self.render_height:
-            old_width, old_height = self.render_width, self.render_height
             self.render_width = self._pending_width
             self.render_height = self._pending_height
 

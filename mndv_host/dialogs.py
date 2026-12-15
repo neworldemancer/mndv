@@ -1,18 +1,28 @@
 """Dataset / batch selection dialogs."""
 
 
-from PyQt6.QtWidgets import (QVBoxLayout,
-                             QHBoxLayout, QLabel, QPushButton,
-                             QGroupBox, QCheckBox, QDialog, QDialogButtonBox, QLineEdit,
-                             QListWidget, QListWidgetItem, QSpinBox, QFormLayout, QFrame)
+import yaml
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIntValidator
-
-import yaml
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+)
 
 import mndv_data as nd_data
-from mndv_host.common import SCRIPT_DIR, DATASETS_DIR
-
+from mndv_host.common import DATASETS_DIR, SCRIPT_DIR
 
 # Import centralized constants
 

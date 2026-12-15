@@ -1,10 +1,9 @@
 """ZMQ command handlers for the render head"""
 
-import numpy as np
 import pickle
 from pathlib import Path
-from typing import Dict
 
+import numpy as np
 
 
 class CommandsMixin:
@@ -39,7 +38,7 @@ class CommandsMixin:
     # Command Handlers
     # =========================================================================
 
-    def _cmd_load_frames_file(self, request: Dict) -> Dict:
+    def _cmd_load_frames_file(self, request: dict) -> dict:
         """Load frames from pickle file (fast transfer via shared filesystem)."""
         relative_path = request.get('path', '')
         relative_path = relative_path.replace('\\', '/')
@@ -107,7 +106,7 @@ class CommandsMixin:
             self.log.exception(f"Failed to load frames: {e}")
             return {'ok': False, 'error': str(e)}
 
-    def _cmd_set_frame_index(self, request: Dict) -> Dict:
+    def _cmd_set_frame_index(self, request: dict) -> dict:
         """Select which frame to display."""
         idx = request.get('index', 0)
         if self.frame_manager.set_index(idx):
@@ -121,7 +120,7 @@ class CommandsMixin:
         else:
             return {'ok': False, 'error': f'Frame index {idx} out of range (0-{self.frame_manager.frame_count-1})'}
 
-    def _cmd_set_camera(self, request: Dict) -> Dict:
+    def _cmd_set_camera(self, request: dict) -> dict:
         """Set camera distance/azimuth/elevation/center."""
         ok = self.set_camera(
             distance=request.get('distance'),
@@ -131,7 +130,7 @@ class CommandsMixin:
         )
         return {'ok': ok}
 
-    def _cmd_set_background(self, request: Dict) -> Dict:
+    def _cmd_set_background(self, request: dict) -> dict:
         """Set background RGB color."""
         ok = self.set_background(
             request.get('r', 0.1),
@@ -140,37 +139,37 @@ class CommandsMixin:
         )
         return {'ok': ok}
 
-    def _cmd_set_point_size(self, request: Dict) -> Dict:
+    def _cmd_set_point_size(self, request: dict) -> dict:
         """Set point size."""
         ok = self.set_point_size(request.get('size', 5.0))
         return {'ok': ok}
 
-    def _cmd_set_projection(self, request: Dict) -> Dict:
+    def _cmd_set_projection(self, request: dict) -> dict:
         """Toggle perspective/orthographic projection."""
         ok = self.set_projection(request.get('perspective', True))
         return {'ok': ok}
 
-    def _cmd_set_show_field(self, request: Dict) -> Dict:
+    def _cmd_set_show_field(self, request: dict) -> dict:
         """Toggle vector field display."""
         self.show_field = request.get('show', False)
         self._dirty.set_dirty('field')
         return {'ok': True}
 
-    def _cmd_set_field_scale(self, request: Dict) -> Dict:
+    def _cmd_set_field_scale(self, request: dict) -> dict:
         """Set field vector line length."""
         self.field_scale = float(request.get('size', 0.1))
         if self.show_field:
             self._dirty.set_dirty('field')
         return {'ok': True}
 
-    def _cmd_set_field_color(self, request: Dict) -> Dict:
+    def _cmd_set_field_color(self, request: dict) -> dict:
         """Set field vector line color (grayscale)."""
         self.field_color = float(request.get('gray', 0.8))
         if self.show_field:
             self._dirty.set_dirty('field')
         return {'ok': True}
 
-    def _cmd_set_field_line_width(self, request: Dict) -> Dict:
+    def _cmd_set_field_line_width(self, request: dict) -> dict:
         """Set field vector line width."""
         self.field_line_width = float(request.get('width', 0.5))
         self.field_material.line_width = self.field_line_width
@@ -178,41 +177,41 @@ class CommandsMixin:
             self._dirty.set_dirty('field')
         return {'ok': True}
 
-    def _cmd_set_color_mode(self, request: Dict) -> Dict:
+    def _cmd_set_color_mode(self, request: dict) -> dict:
         """Switch color mode."""
         self.color_mode = request.get('color_mode', 'point_id')
         self.log.info(f"Color mode set to: {self.color_mode}")
         self._dirty.set_dirty('frame')
         return {'ok': True}
 
-    def _cmd_set_point_modifier(self, request: Dict) -> Dict:
+    def _cmd_set_point_modifier(self, request: dict) -> dict:
         """Switch point modifier mode (e.g. 'none', 'sub_layer0')."""
         self.point_modifier_mode = request.get('mode', 'none')
         self.log.info(f"Point modifier mode set to: {self.point_modifier_mode}")
         self._dirty.set_dirty('frame')
         return {'ok': True}
 
-    def _cmd_set_parallax(self, request: Dict) -> Dict:
+    def _cmd_set_parallax(self, request: dict) -> dict:
         """Set the stereo parallax scale (slider value, shared across views)."""
         self.parallax_scale = float(request.get('scale', 0.0))
         self._dirty.set_dirty('frame')
         return {'ok': True}
 
-    def _cmd_set_parallax_eye(self, request: Dict) -> Dict:
+    def _cmd_set_parallax_eye(self, request: dict) -> dict:
         """Set this view's stereo eye: -1 left / +1 right / 0 off (normal)."""
         self.parallax_eye = int(request.get('eye', 0))
         self.log.info(f"Parallax eye set to: {self.parallax_eye}")
         self._dirty.set_dirty('frame')
         return {'ok': True}
 
-    def _cmd_set_field_modifier(self, request: Dict) -> Dict:
+    def _cmd_set_field_modifier(self, request: dict) -> dict:
         """Select which named/derived field is shown (e.g. 'force', 'link_layers', 'link_sequence')."""
         self.field_modifier_mode = request.get('mode', 'force')
         self.log.info(f"Field modifier mode set to: {self.field_modifier_mode}")
         self._dirty.set_dirty('frame')
         return {'ok': True}
 
-    def _cmd_set_rendering(self, request: Dict) -> Dict:
+    def _cmd_set_rendering(self, request: dict) -> dict:
         """Configure rendering options (MSAA, AA, AO, shadows, post-processing)."""
         self.msaa_samples = int(request.get('msaa', 1))
         self.antialiasing = request.get('antialiasing', False)
@@ -225,14 +224,14 @@ class CommandsMixin:
         self._dirty.set_dirty('rendering')
         return {'ok': True}
 
-    def _cmd_resize(self, request: Dict) -> Dict:
+    def _cmd_resize(self, request: dict) -> dict:
         """Resize render buffer."""
         new_width = request.get('width', self.width)
         new_height = request.get('height', self.height)
         ok = self.resize(new_width, new_height)
         return {'ok': ok, 'width': self.width, 'height': self.height}
 
-    def _cmd_render(self, request: Dict) -> Dict:
+    def _cmd_render(self, request: dict) -> dict:
         """Request rendered image."""
         result = self.render()
         if result is not None:
@@ -250,14 +249,14 @@ class CommandsMixin:
             self.log.error("RENDER failed - result is None")
             return {'ok': False, 'error': 'Render returned None'}
 
-    def _cmd_query_point(self, request: Dict) -> Dict:
+    def _cmd_query_point(self, request: dict) -> dict:
         """Query point index at (x, y) via ID map render."""
         x = request.get('x', 0)
         y = request.get('y', 0)
         point_idx = self._query_point_at(x, y)
         return {'ok': True, 'point_index': point_idx, 'query_x': x, 'query_y': y}
 
-    def _cmd_set_point_mask(self, request: Dict) -> Dict:
+    def _cmd_set_point_mask(self, request: dict) -> dict:
         """Set point visibility mask by index array."""
         raw = request.get('indices')
         if raw is None:
@@ -267,11 +266,11 @@ class CommandsMixin:
         self._dirty.set_dirty('frame')
         return {'ok': True}
 
-    def _cmd_quit(self, request: Dict) -> Dict:
+    def _cmd_quit(self, request: dict) -> dict:
         """Shutdown client."""
         return {'ok': True, 'quit': True}
 
-    def _cmd_ping(self, request: Dict) -> Dict:
+    def _cmd_ping(self, request: dict) -> dict:
         """Respond to ping."""
         return {'ok': True, 'msg': 'pong'}
 
@@ -279,7 +278,7 @@ class CommandsMixin:
     # Command Dispatch
     # =========================================================================
 
-    def _handle_command(self, request: Dict) -> Dict:
+    def _handle_command(self, request: dict) -> dict:
         """Handle a command from host using CommandDispatcher."""
         self._total_handled += 1
         return self._dispatcher.dispatch(request, client_id=self.client_id)

@@ -34,11 +34,20 @@ import yaml
 from scipy.ndimage import zoom
 from sklearn.datasets import fetch_openml
 
+from mndv_data import (
+    build_frames,
+    create_nd_data,
+    ensure_dataset_dir,
+    find_matching_frames_id,
+    get_next_frames_id,
+    load_dataset_nd,
+    load_frames_info,
+    read_classification_targets,
+    save_dataset_nd,
+    save_dataset_samples,
+    write_samples_chunk,
+)
 
-from mndv_data import (create_nd_data, save_dataset_nd, save_dataset_samples,
-                       ensure_dataset_dir, load_frames_info, get_next_frames_id,
-                       find_matching_frames_id, load_dataset_nd, build_frames,
-                       write_samples_chunk, read_classification_targets)
 
 def parse_index_file(path: str | Path) -> np.ndarray:
     """Parse a text file of sample indices (comma/space/newline separated) into a sorted int array."""
@@ -106,7 +115,6 @@ def format_time(seconds):
 
 import shutil
 import subprocess
-
 
 # =============================================================================
 # Dataset Loading
@@ -391,7 +399,7 @@ def generate_dataset_frames(ds_dir, n_rot, n_steps, force=False):
         return existing_id
 
     # Load Nd data
-    log(f"  Loading nd.pkl for frame generation...")
+    log("  Loading nd.pkl for frame generation...")
     data = load_dataset_nd(ds_dir)
 
     # Allocate frames_id
@@ -491,7 +499,7 @@ def generate_test_vectors_dataset(n_points=4, n_layers=3, n_dims=3, seed=42,
     log(f"  Saved test_vectors -> {tgt_dir}")
     log(f"  {L} layers, {T} points, {D} dims")
     log(f"  Field lengths: min={field_lengths.min():.4f}  max={field_lengths.max():.4f}  mean={field_lengths.mean():.4f}")
-    log(f"  field_scale=1.0 → arrow tips land on next sequential point")
+    log("  field_scale=1.0 → arrow tips land on next sequential point")
     log(f"  Modifier=sub_layer0 → layer-0 collapses to origin; layer l offset by l*{shift[0]:.1f} along dim 0")
 
     generate_dataset_frames(tgt_dir, n_rot, n_steps, force=force)

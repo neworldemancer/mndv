@@ -6,7 +6,7 @@ used across the NDV Display application.
 """
 
 from dataclasses import dataclass
-from typing import Optional
+
 import numpy as np
 
 # Shown in window titles / startup logs (major.minor). Keep in sync with `version` in pyproject.toml.

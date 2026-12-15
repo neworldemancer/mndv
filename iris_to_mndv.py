@@ -1,8 +1,9 @@
 """Convert Iris dataset to MNDV v3.7 format."""
 
-from sklearn.datasets import load_iris
-from mndv_data import create_nd_data, save_nd_data
 import numpy as np
+from sklearn.datasets import load_iris
+
+from mndv_data import create_nd_data, save_nd_data
 
 iris = load_iris()
 points = iris.data.astype(np.float64)  # (150, 4)

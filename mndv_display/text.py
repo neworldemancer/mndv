@@ -2,16 +2,20 @@
 
 import logging
 
+import matplotlib
 import numpy as np
-
+from matplotlib import cm as mpl_cm
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel,
-    QSlider, QTextBrowser, QVBoxLayout,
+    QCheckBox,
+    QComboBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QSlider,
+    QTextBrowser,
+    QVBoxLayout,
 )
-
-import matplotlib
-from matplotlib import cm as mpl_cm
 
 from mndv_data import gen_color_16_colors
 from mndv_display.base import BaseRenderer

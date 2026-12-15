@@ -1,12 +1,12 @@
 """ZMQ host thread (ROUTER server) for MNDV Display."""
 
-import zmq
 import json
-import time
 import logging
-import traceback
 import queue as _queue
+import time
+import traceback
 
+import zmq
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from mndv_constants import DEFAULT_PORT

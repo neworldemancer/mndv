@@ -1,26 +1,41 @@
 """Control panel construction (tabs, sliders, buttons)"""
 
 
-from PyQt6.QtWidgets import (QWidget, QVBoxLayout,
-                             QHBoxLayout, QLabel, QPushButton,
-                             QSlider, QGroupBox, QCheckBox, QComboBox, QTabWidget,
-                             QLineEdit, QSizePolicy, QScrollArea, QFrame)
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIntValidator
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSlider,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 import mndv_data as nd_data
 
-from mndv_widgets import SliderWidget
-
 # Import centralized constants
 from mndv_constants import (
-    APP_VERSION, DEFAULT_BACKGROUND,
-    POINT_SIZE_SLIDER, FIELD_SCALE_SLIDER, FIELD_COLOR_SLIDER, FIELD_LINE_WIDTH_SLIDER,
+    APP_VERSION,
+    CHARGE_SLIDER_MAX,
+    CHARGE_SLIDER_MIN,
+    DEFAULT_BACKGROUND,
+    FIELD_COLOR_SLIDER,
+    FIELD_LINE_WIDTH_SLIDER,
+    FIELD_SCALE_SLIDER,
     PARALLAX_SLIDER,
-    CHARGE_SLIDER_MIN, CHARGE_SLIDER_MAX,
+    POINT_SIZE_SLIDER,
 )
-
-from mndv_host.common import (N_POINTS)
+from mndv_host.common import N_POINTS
+from mndv_widgets import SliderWidget
 
 
 class PanelMixin:

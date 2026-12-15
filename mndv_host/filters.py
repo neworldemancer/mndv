@@ -2,18 +2,22 @@
 
 
 import numpy as np
-from PyQt6.QtWidgets import (QVBoxLayout,
-                             QHBoxLayout, QLabel, QPushButton,
-                             QGroupBox, QCheckBox)
-
-
+from PyQt6.QtWidgets import (
+    QCheckBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+)
 
 # Import centralized constants
 from mndv_constants import (
-    CHARGE_SLIDER_MIN, CHARGE_SLIDER_MAX, CHARGE_SLIDER_DIVISOR,
+    CHARGE_SLIDER_DIVISOR,
+    CHARGE_SLIDER_MAX,
+    CHARGE_SLIDER_MIN,
 )
-
-from mndv_host.common import (log)
+from mndv_host.common import log
 
 
 class FiltersMixin:

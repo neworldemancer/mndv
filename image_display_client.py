@@ -12,12 +12,11 @@ import json
 import logging
 import pickle
 import sys
-from pathlib import Path
 import traceback
+from pathlib import Path
 
 import numpy as np
 import zmq
-
 
 # =============================================================================
 # Logging Setup
@@ -49,11 +48,17 @@ log = None  # Global logger, initialized in main()
 # See tasks/todo_display_types_spec.md §6.
 TRIGGER_KEYS = {'images'}
 
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QIcon, QImage, QPixmap
 from PyQt6.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGroupBox, QSizePolicy
+    QApplication,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt6.QtGui import QImage, QPixmap, QIcon
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 
 
 class SamplesLoadWorker(QThread):
@@ -149,7 +154,6 @@ class ZMQDisplayClient(QThread):
                 pass
             except zmq.Again:
                 log.error(f"ZMQ send failed (socket not ready): {msg_dict}")
-                pass
 
     def stop(self):
         self.running = False

@@ -13,19 +13,19 @@ one-engine-per-process limit, and a renderer crash cannot take down the UI). Man
 #import os
 #os.environ['EGL_PLATFORM'] = 'surfaceless' 
 
-import gc
-import time
 import argparse
+import gc
 import logging
+import random
+import time
+from pathlib import Path
+
 import numpy as np
 import open3d as o3d
 import zmq
 from zmq.utils.monitor import recv_monitor_message
-import random
-from pathlib import Path
-from typing import Optional
 
-from mndv_cli_utils import FrameManager, DirtyFlagsManager, CommandDispatcher, hard_exit
+from mndv_cli_utils import CommandDispatcher, DirtyFlagsManager, FrameManager, hard_exit
 from mndv_constants import APP_VERSION
 from mndv_render.commands import CommandsMixin
 from mndv_render.picking import PickingMixin
@@ -82,10 +82,10 @@ class Open3DRenderClient(CommandsMixin, PickingMixin):
         self.is_perspective = True  # False for orthographic
         self.color_mode = 'point_id'
         self.point_modifier_mode = 'none'  # 'none' | 'sub_layer0' | 'swap' (xyz↔force)
-        self._layer0_map: Optional[np.ndarray] = None  # per-point index of its layer-0 counterpart
+        self._layer0_map: np.ndarray | None = None  # per-point index of its layer-0 counterpart
         self.field_modifier_mode = 'force'  # 'force' (stored) | 'link_layers' | 'link_sequence' (computed)
-        self._next_layer_map: Optional[np.ndarray] = None  # per-point index of its layer-(l+1) counterpart; last layer maps to self
-        self._next_seq_map: Optional[np.ndarray] = None  # per-point index of its seq-(s+1) counterpart; last seq pos maps to self
+        self._next_layer_map: np.ndarray | None = None  # per-point index of its layer-(l+1) counterpart; last layer maps to self
+        self._next_seq_map: np.ndarray | None = None  # per-point index of its seq-(s+1) counterpart; last seq pos maps to self
 
         # Stereo parallax (1-head shown as 2 views). Each view shifts projected x
         # by depth: x' = x + eye * scale * (z - z0). eye=0 disables (normal view).
@@ -101,7 +101,7 @@ class Open3DRenderClient(CommandsMixin, PickingMixin):
         self.field_line_set = None  # LineSet geometry for field
 
         # Point mask (set by SET_POINT_MASK, applied in set_points)
-        self._point_mask: Optional[np.ndarray] = None
+        self._point_mask: np.ndarray | None = None
 
         # Rendering settings (View options)
         self.msaa_samples = 1
@@ -375,7 +375,7 @@ class Open3DRenderClient(CommandsMixin, PickingMixin):
                     self.log.warning(f"Colors provided as array, ignoring color_mode '{self.color_mode}'. type={type(colors)}")
                     selected_colors = colors
             if selected_colors is None:
-                self.log.warning(f"Colors not provided")
+                self.log.warning("Colors not provided")
                 selected_colors = np.ones((len(xyz), 3)) * 0.8
 
             cloud = o3d.t.geometry.PointCloud()
@@ -465,7 +465,7 @@ class Open3DRenderClient(CommandsMixin, PickingMixin):
         if self.field_line_set is not None:
             try:
                 self.scene.remove_geometry("normals")
-            except:
+            except Exception:
                 pass
             self.field_line_set = None
 

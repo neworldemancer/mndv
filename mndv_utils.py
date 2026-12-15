@@ -6,7 +6,9 @@ This module provides:
 - AutoFPSController: Manages auto-FPS animation state
 """
 
-from typing import Callable, Optional, Any, Dict, Set
+from collections.abc import Callable
+from typing import Any
+
 from PyQt6.QtCore import QTimer
 
 
@@ -106,7 +108,7 @@ class AutoFPSController:
         self,
         client_count: int,
         on_all_received: Callable[[], None],
-        on_display_images: Callable[[Dict[int, Any]], None],
+        on_display_images: Callable[[dict[int, Any]], None],
     ):
         """Initialize controller.
         
@@ -120,8 +122,8 @@ class AutoFPSController:
         self._on_display_images = on_display_images
         
         self._enabled = False
-        self._pending: Set[int] = set()
-        self._images: Dict[int, Any] = {}
+        self._pending: set[int] = set()
+        self._images: dict[int, Any] = {}
         
     @property
     def enabled(self) -> bool:

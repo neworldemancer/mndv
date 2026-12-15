@@ -32,8 +32,8 @@ def _public_methods(cls):
 # --------------------------------------------------------------------------- host
 
 def test_host_imports():
-    import mndv  # noqa: F401
     import image_display_client  # noqa: F401
+    import mndv  # noqa: F401
 
 
 def test_mainwindow_mixins_do_not_shadow_each_other():

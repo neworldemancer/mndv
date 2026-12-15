@@ -6,15 +6,11 @@ This module provides:
 - ControlPanelBuilder: Builds the main control panel UI
 """
 
-from dataclasses import dataclass
-from typing import Callable, Optional, Dict, Any, List
-from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSlider,
-    QGroupBox, QCheckBox, QComboBox, QPushButton, QLineEdit,
-    QTabWidget, QSizePolicy, QFormLayout, QFrame
-)
+from collections.abc import Callable
+from typing import Any
+
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QIntValidator
+from PyQt6.QtWidgets import QGroupBox, QLabel, QSlider, QVBoxLayout, QWidget
 
 from mndv_constants import SliderConfig
 
@@ -22,7 +18,7 @@ from mndv_constants import SliderConfig
 class DoubleClickResetSlider(QSlider):
     """QSlider that resets to a stored default value on double-click."""
 
-    def __init__(self, orientation, default_value: int, parent: Optional[QWidget] = None):
+    def __init__(self, orientation, default_value: int, parent: QWidget | None = None):
         super().__init__(orientation, parent)
         self._default_value = default_value
 
@@ -45,7 +41,7 @@ class SliderWidget(QWidget):
 
     value_changed = pyqtSignal(float)
 
-    def __init__(self, config: SliderConfig, parent: Optional[QWidget] = None):
+    def __init__(self, config: SliderConfig, parent: QWidget | None = None):
         super().__init__(parent)
         self.config = config
         self._setup_ui()
@@ -111,10 +107,10 @@ class SliderWidget(QWidget):
 
 
 def create_slider_group(
-    sliders: List[SliderConfig],
+    sliders: list[SliderConfig],
     callback: Callable[[str, float], None],
-    group_title: Optional[str] = None,
-) -> tuple[QWidget, Dict[str, SliderWidget]]:
+    group_title: str | None = None,
+) -> tuple[QWidget, dict[str, SliderWidget]]:
     """Create a group of sliders with a common callback.
     
     Args:
@@ -151,7 +147,7 @@ class GenericSliderHandler:
     
     def __init__(
         self,
-        broadcast_fn: Callable[[Dict[str, Any]], None],
+        broadcast_fn: Callable[[dict[str, Any]], None],
         render_fn: Callable[[], None],
     ):
         """Initialize handler.
@@ -162,7 +158,7 @@ class GenericSliderHandler:
         """
         self._broadcast = broadcast_fn
         self._render = render_fn
-        self._sliders: Dict[str, SliderWidget] = {}
+        self._sliders: dict[str, SliderWidget] = {}
         
     def register_slider(self, slider: SliderWidget):
         """Register a slider widget for handling."""
@@ -182,10 +178,10 @@ class GenericSliderHandler:
             
         slider.value_changed.connect(make_handler(config))
         
-    def get_slider(self, name: str) -> Optional[SliderWidget]:
+    def get_slider(self, name: str) -> SliderWidget | None:
         """Get a registered slider by name."""
         return self._sliders.get(name)
     
-    def get_all_values(self) -> Dict[str, float]:
+    def get_all_values(self) -> dict[str, float]:
         """Get all slider send values as a dict."""
         return {name: s.get_send_value() for name, s in self._sliders.items()}

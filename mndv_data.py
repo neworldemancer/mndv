@@ -10,12 +10,11 @@ This module handles:
 
 import pickle
 import re
+from copy import deepcopy
 from math import ceil, log
 
 import numpy as np
-from datatour.dtutils.rotations import gen_disp_ds, gen_cache_rand_rot
-from copy import deepcopy
-
+from datatour.dtutils.rotations import gen_cache_rand_rot, gen_disp_ds
 
 # =============================================================================
 # Nd Point Cloud Generation
@@ -448,7 +447,7 @@ def load_nd_data(file_path):
 
     # Validate format
     if 'version' not in data or not data['version'].startswith('3.7'):
-        print(f"[DATA] Warning: Unknown data version, attempting to load anyway")
+        print("[DATA] Warning: Unknown data version, attempting to load anyway")
 
     # Ensure required fields exist
     if 'heads' not in data or not data['heads']:

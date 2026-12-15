@@ -67,7 +67,7 @@ def _windows_host_info():
 
 
 def _first(pattern, text, cast=str):
-    m = re.search(pattern, text, re.M)
+    m = re.search(pattern, text, re.MULTILINE)
     return cast(m.group(1).strip()) if m else None
 
 
@@ -84,7 +84,7 @@ def system_info():
         cpuinfo = Path('/proc/cpuinfo').read_text(errors='ignore')
         info['cpu'] = _first(r'^model name\s*:\s*(.+)$', cpuinfo)
         info['cpu_mhz_current'] = _first(r'^cpu MHz\s*:\s*([\d.]+)$', cpuinfo, float)
-        cores = set(re.findall(r'^physical id\s*:\s*(\d+)\s*$[\s\S]*?^core id\s*:\s*(\d+)\s*$', cpuinfo, re.M))
+        cores = set(re.findall(r'^physical id\s*:\s*(\d+)\s*$[\s\S]*?^core id\s*:\s*(\d+)\s*$', cpuinfo, re.MULTILINE))
         info['cpu_physical'] = len(cores) or None
         lscpu = _run(['lscpu'])
         info['cpu_mhz_max'] = _first(r'^CPU max MHz:\s*([\d.]+)', lscpu, float)
@@ -245,6 +245,7 @@ def bench(client, n_runs, warmup, step):
 
 def run_profile(args):
     import open3d as o3d
+
     import mndv_cli
     log = logging.getLogger('profile')
     log.addHandler(logging.NullHandler())
@@ -333,7 +334,7 @@ def report(path=OUT):
         g = r['git']
         sysi = r['system']
         win_gpus = (sysi.get('windows') or sysi.get('windows_host') or {}).get('gpus') or []
-        real = [g for g in win_gpus if re.search('nvidia|amd|radeon|intel|arc', g, re.I)] or win_gpus or ['?']
+        real = [g for g in win_gpus if re.search('nvidia|amd|radeon|intel|arc', g, re.IGNORECASE)] or win_gpus or ['?']
         gpu = (sysi.get('gpu') or real[0])[:28]
         for res in r['results']:
             fld = res.get('switch_render_field', {}).get('wall_ms', {}).get('mean')

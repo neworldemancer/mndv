@@ -5,21 +5,20 @@ Acts as ZMQ ROUTER server on port 5555.
 Spawns Open3D render-head processes (local, all platforms) and manages the viewport grid.
 """
 
-import sys
 import argparse
 import logging
-
 import pathlib as pl
-from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, QGridLayout)
-from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QIcon
-
-import yaml
+import sys
 import traceback
 
-from mndv_utils import ThrottledSender, AutoFPSController
-from mndv_zmq import ZMQHostThread
+import yaml
+from PyQt6.QtCore import QTimer
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QApplication, QGridLayout, QHBoxLayout, QMainWindow, QWidget
+
 from mndv_constants import APP_VERSION
+from mndv_utils import AutoFPSController, ThrottledSender
+from mndv_zmq import ZMQHostThread
 
 
 def load_config(config_path=None):
@@ -110,15 +109,15 @@ log = None
 
 # Import centralized constants
 from mndv_constants import (
-    DEFAULT_PORT, FRAME_INDEX_THROTTLE_MS,
+    DEFAULT_PORT,
+    FRAME_INDEX_THROTTLE_MS,
 )
-
-from mndv_host.common import (_read_child_output)
 from mndv_host.clients import ClientsMixin
-from mndv_host.filters import FiltersMixin
-from mndv_host.panel import PanelMixin
+from mndv_host.common import _read_child_output
 from mndv_host.controls import ControlsMixin
 from mndv_host.data_io import DataMixin
+from mndv_host.filters import FiltersMixin
+from mndv_host.panel import PanelMixin
 
 
 class MainWindow(ClientsMixin, FiltersMixin, PanelMixin, ControlsMixin, DataMixin, QMainWindow):
@@ -237,7 +236,7 @@ class MainWindow(ClientsMixin, FiltersMixin, PanelMixin, ControlsMixin, DataMixi
             try:
                 proc.terminate()
                 proc.wait(timeout=2)
-            except:
+            except Exception:
                 proc.kill()
 
         # Terminate display processes
@@ -249,37 +248,33 @@ class MainWindow(ClientsMixin, FiltersMixin, PanelMixin, ControlsMixin, DataMixi
 
 def main():
     global log
+    log = setup_logger()
+    # Uncaught exceptions (incl. in Qt slots) go to host.log instead of only the terminal
+    sys.excepthook = lambda *ei: log.critical("Uncaught exception", exc_info=ei)
+
+    parser = argparse.ArgumentParser(description='NDV Display Host')
+    parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='ZMQ port')
+    args = parser.parse_args()
+
+    log.info("=" * 60)
+    log.info(f"NDV Display Host v{APP_VERSION}")
+    log.info("=" * 60)
+    log.info(f"Port: {args.port}")
+
+    app = QApplication(sys.argv)
     try:
-        log = setup_logger()
-        # Uncaught exceptions (incl. in Qt slots) go to host.log instead of only the terminal
-        sys.excepthook = lambda *ei: log.critical("Uncaught exception", exc_info=ei)
-
-        parser = argparse.ArgumentParser(description='NDV Display Host')
-        parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='ZMQ port')
-        args = parser.parse_args()
-
-        log.info("=" * 60)
-        log.info(f"NDV Display Host v{APP_VERSION}")
-        log.info("=" * 60)
-        log.info(f"Port: {args.port}")
-
-        app = QApplication(sys.argv)
-        window = MainWindow(
-            port=args.port
-        )
+        window = MainWindow(port=args.port)
         window.show()
+    except Exception:
+        # Without a window, app.exec() would run forever invisibly: log and exit instead.
+        log.error(f" Host failed to start. Traceback: \n {traceback.format_exc()}\n")
+        sys.exit(1)
 
-        log.info("Window shown")
-        log.info("- Generate Test Data: Create point cloud")
-        log.info("- Mouse drag/wheel in viewports: Camera control")
-        log.info("- Close window: Terminates all clients")
-
-    except Exception as e:
-        tb = traceback.format_exc()
-        log.error(f" Traceback: \n {tb}\n")
-        
-    finally:
-        sys.exit(app.exec())
+    log.info("Window shown")
+    log.info("- Generate Test Data: Create point cloud")
+    log.info("- Mouse drag/wheel in viewports: Camera control")
+    log.info("- Close window: Terminates all clients")
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

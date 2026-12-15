@@ -30,10 +30,15 @@ from pathlib import Path
 
 import numpy as np
 from datatour.dtutils.examples import (
-    cube, table_4d, ball_shell, sphere_equators, filled_cube, filled_sphere,
+    ball_shell,
+    cube,
+    filled_cube,
+    filled_sphere,
+    sphere_equators,
+    table_4d,
 )
 
-from mndv_data import create_nd_data, save_dataset_nd, build_frames
+from mndv_data import build_frames, create_nd_data, save_dataset_nd
 
 # --- tunables ---------------------------------------------------------------
 SCALES = (0.7, 0.8, 0.9, 1.0)   # per-layer scale of the whole shape
@@ -153,8 +158,8 @@ def load_mnist_pixels(img=MNIST_IMG, n_points=MNIST_N_POINTS, seed=POINT_SEED,
     Returns:
         (pixels (n_points, img*img) float64 in [0, 1], digit labels (n_points,) int).
     """
-    from sklearn.datasets import fetch_openml
     from PIL import Image
+    from sklearn.datasets import fetch_openml
 
     log_fn("  MNIST: downloading via fetch_openml (cached after first run)...")
     mnist = fetch_openml('mnist_784', version=1, as_frame=False)
@@ -182,7 +187,7 @@ def load_mnist_umap(n_points=MNIST_N_POINTS, n_dims=10, img=MNIST_IMG,
     Returns:
         (points (n_points, n_dims) float64, digit labels (n_points,) int).
     """
-    from umap_env import run_umap   # UMAP runs in its own env (envs/umap)
+    from umap_env import run_umap  # UMAP runs in its own env (envs/umap)
 
     small, y = load_mnist_pixels(img=img, n_points=n_points, seed=seed, log_fn=log_fn)
     log_fn(f"  MNIST: UMAP {small.shape} -> {n_dims}D (deterministic)...")

@@ -21,18 +21,17 @@ Output pickle contains:
 """
 
 import os
+
 os.environ["KMP_DUPLICATE_LIB_OK"]="TRUE"
 
 import pickle
 import sys
 import time
 
-import torch
 import numpy as np
-import torch.nn as nn
-import torch.optim as optim
+import torch
+from torch import nn, optim
 from torch.utils.data import DataLoader, TensorDataset
-
 
 # =============================================================================
 # Utility Functions

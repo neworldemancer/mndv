@@ -4,8 +4,6 @@
 import numpy as np
 from PyQt6.QtCore import Qt
 
-
-
 # Import centralized constants
 
 

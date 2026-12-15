@@ -27,13 +27,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # inherited by display c
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from PyQt6.QtCore import QTimer                       # noqa: E402
-from PyQt6.QtWidgets import QApplication, QDialog     # noqa: E402
+from PyQt6.QtCore import QTimer
+from PyQt6.QtWidgets import QApplication, QDialog
 
-import example_datasets                               # noqa: E402
-import mndv                                           # noqa: E402
-import mndv_host.data_io as data_io                   # noqa: E402
-import mndv_data as nd_data                           # noqa: E402
+import example_datasets
+import mndv
+import mndv_data as nd_data
+from mndv_host import data_io
 
 
 def main():
@@ -124,7 +124,7 @@ def main():
     timer.start(250)
     app.exec()
     shutil.rmtree(scratch, ignore_errors=True)
-    print("PASS" if state['result'] == 0 else f"FAIL (see logs/e2e_host.log, logs/client_*.out)")
+    print("PASS" if state['result'] == 0 else "FAIL (see logs/e2e_host.log, logs/client_*.out)")
     sys.exit(state['result'] or 0)
 
 

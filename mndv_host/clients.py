@@ -1,19 +1,16 @@
 """Render-head and display-client lifecycle, ZMQ callbacks, settings sync"""
 
+import math
+import pathlib as pl
+import subprocess
 import sys
 import time
-import subprocess
-import math
 
-import pathlib as pl
-
-
-from mndv_utils import AutoFPSController
+from mndv_host.common import SCRIPT_DIR, _child_output, _read_child_output, log
 
 # Import centralized constants
-
 from mndv_host.viewport import ViewportWidget
-from mndv_host.common import (log, SCRIPT_DIR, _child_output, _read_child_output)
+from mndv_utils import AutoFPSController
 
 
 class ClientsMixin:
@@ -67,11 +64,11 @@ class ClientsMixin:
                 proc.terminate()
                 proc.wait(timeout=2)
                 log.info(f" Display '{name}' terminated")
-            except:
+            except Exception:
                 try:
                     proc.kill()
                     log.info(f" Display '{name}' killed")
-                except:
+                except Exception:
                     pass
         self.display_processes.clear()
 
@@ -127,7 +124,7 @@ class ClientsMixin:
         if num_heads == 0:
             grid_cols = 0
             grid_rows = 0
-            log.info(f" All clients destroyed")
+            log.info(" All clients destroyed")
         else:
             grid_cols = math.ceil(math.sqrt(num_heads))
             grid_rows = math.ceil(num_heads / grid_cols)

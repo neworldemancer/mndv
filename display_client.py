@@ -26,17 +26,17 @@ import traceback
 from pathlib import Path
 
 import zmq
-
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
-    QApplication, QLabel,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QApplication,
+    QLabel,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
-
 from mndv_constants import KIND_RENDERERS
-
 
 log = None  # set in main()
 
@@ -135,12 +135,11 @@ class ZMQDisplayClient(QThread):
 
 # Renderers live in mndv_display/ (one per file). _build_dispatch() resolves the class
 # names in KIND_RENDERERS via globals(), so these imports are load-bearing.
-from mndv_display.base import BaseRenderer, _load_npz_dict, _load_nd_pickle  # noqa: F401
-from mndv_display.generic import GenericRenderer  # noqa: F401
+from mndv_display.base import BaseRenderer, _load_nd_pickle, _load_npz_dict
+from mndv_display.generic import GenericRenderer
 from mndv_display.tabular import TabularClassificationRenderer  # noqa: F401
 from mndv_display.text import TextClassificationRenderer  # noqa: F401
 from mndv_display.timeseries import TimeSeriesRegressionRenderer  # noqa: F401
-
 
 # =============================================================================
 # Renderer dispatch table — built from KIND_RENDERERS

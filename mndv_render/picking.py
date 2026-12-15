@@ -4,7 +4,6 @@ import numpy as np
 import open3d as o3d
 
 
-
 class PickingMixin:
     """Screen-space point picking — mixed into mndv_cli.Open3DRenderClient (shares its state via self)."""
 

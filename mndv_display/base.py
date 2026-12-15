@@ -5,12 +5,9 @@ import traceback
 from pathlib import Path
 
 import numpy as np
-
 from PyQt6.QtWidgets import (
     QWidget,
 )
-
-
 
 # Child of the 'mndv_display' logger; display_client.setup_logger() attaches the file handler there.
 log = logging.getLogger(__name__)

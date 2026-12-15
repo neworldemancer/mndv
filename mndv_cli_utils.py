@@ -8,14 +8,16 @@ This module provides:
 - FrameManager: Manages frame loading and access
 """
 
-from dataclasses import dataclass
-from typing import Optional, Callable, Dict, Any, List
-import numpy as np
+import logging
 import os
 import pickle
-import logging
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+import numpy as np
 
 
 def hard_exit(code: int = 0):
@@ -46,7 +48,7 @@ class Frame:
     """
     xyz: np.ndarray
     colors: Any  # Dict[str, np.ndarray] or np.ndarray
-    field: Optional[np.ndarray] = None
+    field: np.ndarray | None = None
     
     @classmethod
     def from_tuple(cls, frame_tuple: tuple) -> 'Frame':
@@ -70,9 +72,9 @@ class FrameManager:
     Normalizes various frame formats and provides unified access.
     """
     
-    def __init__(self, logger: Optional[logging.Logger] = None):
+    def __init__(self, logger: logging.Logger | None = None):
         self.log = logger or logging.getLogger(__name__)
-        self._frames: List[Frame] = []
+        self._frames: list[Frame] = []
         self._current_idx: int = 0
         
     def load_from_file(self, file_path: Path) -> int:
@@ -112,7 +114,7 @@ class FrameManager:
         return False
     
     @property
-    def current_frame(self) -> Optional[Frame]:
+    def current_frame(self) -> Frame | None:
         """Get current frame, or None if no frames loaded."""
         if self._frames and 0 <= self._current_idx < len(self._frames):
             return self._frames[self._current_idx]
@@ -143,10 +145,10 @@ class DirtyFlagsManager:
     """
     
     def __init__(self):
-        self._flags: Dict[str, bool] = {}
-        self._dependencies: Dict[str, List[str]] = {}
+        self._flags: dict[str, bool] = {}
+        self._dependencies: dict[str, list[str]] = {}
         
-    def register(self, name: str, depends_on: Optional[List[str]] = None):
+    def register(self, name: str, depends_on: list[str] | None = None):
         """Register a new dirty flag.
         
         Args:
@@ -181,7 +183,7 @@ class DirtyFlagsManager:
         for name in self._flags:
             self._flags[name] = False
             
-    def get_dirty_flags(self) -> List[str]:
+    def get_dirty_flags(self) -> list[str]:
         """Get list of all dirty flag names."""
         return [name for name, dirty in self._flags.items() if dirty]
 
@@ -192,11 +194,11 @@ class CommandDispatcher:
     Replaces long if/elif chains with a dictionary-based dispatch pattern.
     """
     
-    def __init__(self, logger: Optional[logging.Logger] = None):
+    def __init__(self, logger: logging.Logger | None = None):
         self.log = logger or logging.getLogger(__name__)
-        self._handlers: Dict[str, Callable[[Dict], Dict]] = {}
+        self._handlers: dict[str, Callable[[dict], dict]] = {}
         
-    def register(self, command: str, handler: Callable[[Dict], Dict]):
+    def register(self, command: str, handler: Callable[[dict], dict]):
         """Register a handler for a command.
         
         Args:
@@ -205,7 +207,7 @@ class CommandDispatcher:
         """
         self._handlers[command.upper()] = handler
         
-    def dispatch(self, request: Dict[str, Any], client_id: Any = None) -> Dict[str, Any]:
+    def dispatch(self, request: dict[str, Any], client_id: Any = None) -> dict[str, Any]:
         """Dispatch a command to its handler.
         
         Args:
@@ -234,6 +236,6 @@ class CommandDispatcher:
         return response
     
     @property
-    def commands(self) -> List[str]:
+    def commands(self) -> list[str]:
         """Get list of registered commands."""
         return list(self._handlers.keys())

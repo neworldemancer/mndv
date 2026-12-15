@@ -1,22 +1,20 @@
 """Dataset generation, save/load, frames build/load"""
 
 import html
+import pathlib as pl
 import subprocess
 import sys
 import time
 
-import pathlib as pl
-from PyQt6.QtWidgets import (QApplication, QFileDialog, QDialog)
 from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog
 
 import mndv_data as nd_data
 
-
 # Import centralized constants
-
 from mndv_constants import PARALLAX_SLIDER
+from mndv_host.common import DATASETS_DIR, SCRIPT_DIR, log
 from mndv_host.dialogs import BatchChoiceDialog, DatasetDialog, ExamplesDialog
-from mndv_host.common import (log, SCRIPT_DIR, DATASETS_DIR)
 
 
 class DataMixin:
@@ -36,7 +34,7 @@ class DataMixin:
             self._set_dataset_info(None)
             self.array_slider.setRange(0, 0)
             self.array_slider.setValue(0)
-            log.info(f" All clients destroyed, no data generated")
+            log.info(" All clients destroyed, no data generated")
             return
 
         # Create dataset with dialog
