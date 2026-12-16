@@ -10,7 +10,6 @@ This module handles:
 
 import pickle
 import re
-from copy import deepcopy
 from math import ceil, log
 
 import numpy as np
@@ -288,8 +287,9 @@ def reconstruct_frames(ds, colors):
         # Projected positions
         xyz = np.column_stack([x_all[i], y_all[i], z_all[i]])
 
-        # Compute colors for this frame
-        frame_colors = deepcopy(colors)
+        # Static colour modes are shared by every frame (shallow copy): pickle then stores each array once.
+        # A deepcopy here stored all modes n_frames times (26 GB for 30k points x ~37 modes x 1800 frames).
+        frame_colors = dict(colors)
         frame_colors['z_depth'] = z_depth_colormap(z_all[i])
 
         if has_vectors:

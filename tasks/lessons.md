@@ -33,3 +33,10 @@ a scratch dir / temp dataset copy), and undo any dataset writes immediately.
   the Open3D part in a subprocess.
 - Also: `tests/e2e_heads.py --heads 16` gets no images headless (offscreen QPA) — same on main before the merge,
   so not a regression; 2 heads and `--stereo` pass. Real-app 16 heads work.
+
+## VAE + classifier: balance the losses before judging the model (2026-12-16)
+- The CVAE's image NLL is summed over 784 pixels (~-2500) vs a class NLL of ~0.4, so the class term had no
+  pull: the model ignored the label input (accuracy flat at 92% for p_true 0/0.5/1). `cls_weight=100` plus
+  sampling p_true exactly at 0 and 1 more often -> 95/96/98.5% (MNIST), 87/93/97.5% (Fashion-MNIST).
+- Rule: when one loss is a sum over many outputs and another a single term, check their magnitudes in the
+  first epoch log, and check that a conditioning input actually changes the output, before reporting results.

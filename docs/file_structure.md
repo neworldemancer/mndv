@@ -70,7 +70,7 @@ profiling/dropped_frames_report.json  # Dropped (all-zero) frame stats from real
 ## Dataset Generation
 
 ```
-generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN) — runs in the main `.venv` (FCN/CNN via `envs/torch`, UMAP via `envs/umap`)
+generate_datasets.py        # Unified dataset generator (PCA, UMAP, FCN, CNN, CVAE) — runs in the main `.venv` (FCN/CNN/CVAE via `envs/torch`, UMAP via `envs/umap`)
 generate_datasets_torch.py  # PyTorch training/inference — runs in envs/torch via `uv run --project envs/torch`
 datasets_config.yml         # Dataset generation configuration (datasets, models, frame settings)
 envs/torch/                 # Isolated torch env: pyproject.toml, uv.lock, .python-version (3.14), .venv/ (gitignored)
@@ -98,9 +98,10 @@ datasets/
     │   └── samples.npz     # Sliced from source samples.npz
     └── b001/ ...
 
-models/                     # Neural network weights (FCN/CNN)
+models/                     # Neural network weights (FCN/CNN/CVAE)
   fcn_{name}_{dataset}.pt
   cnn_{name}_{dataset}.pt
+  cvae_{name}_{dataset}.pt
 ```
 
 ## Runtime Directories

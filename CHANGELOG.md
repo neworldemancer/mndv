@@ -121,6 +121,18 @@ point query, and builds its n-head dataset directly (Generate Examples is 1-head
 | **0.20, native Windows** | **11 / 11 / 12 ms** | **115 ms** |
 
 ### Added
+- **CVAE experiment** (`cvae10` in `datasets_config.yml`, off by default; `generate_datasets.py --models cvae10`):
+  conditional VAE over an image + `[label, p_true]` class token, mixed by self-attention over 49 CNN image
+  tokens; decodes the clean image with per-pixel std and the correct class with per-class score std. Inputs are
+  corrupted at training time (rotation/shift/noise/erasing; label randomised with prob `1 − p_true`). Exported
+  as one head with each sample at `p_true` 0 / 0.5 / 1 (`layer_idx` 0/1/2), labels true / predicted / correct
+  class, charges `z_std` / `pix_std` / `cls_std` / `p_pred` / `p_label` (mean output probabilities).
+  See `docs/datasets.md`.
+- Frames: static colour modes are shared by all frames instead of deep-copied into each (pickle stores them
+  once): 30k-point CVAE frames 26 GB → 3.2 GB; same format, existing datasets load unchanged.
+- `generate_datasets.py --models KEY[,KEY]`: run only the listed models, regardless of `enabled`.
+- Host startup: `mndv.py --help` / bad arguments no longer crash with `NameError`; a failing `MainWindow`
+  logs and exits instead of leaving a windowless `app.exec()` running.
 - `profiling/dropped_frames_report.json`: dropped-frame stats from real 16-head sessions (per head: renders,
   recovered drops, retry histogram, fallbacks). 2026-12-11: 1.05% (run with resizes) to ~4.6% (autoplay run) of
   renders dropped, all recovered in <=3 retries, none reached the host.

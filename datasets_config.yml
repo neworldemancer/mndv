@@ -73,3 +73,22 @@ models:
     epochs: 100
     batch_size: 128
     lr: 0.001
+
+  # Conditional VAE experiment: image + (label, p_true) mixed by self-attention -> latent;
+  # decodes the clean image (+ per-pixel std) and the correct class (+ class score std).
+  # Training corrupts inputs on the fly: rotation/shift/noise/erasing, and the label is replaced
+  # by a random class with prob 1 - p_true. Exported at p_true = 0, 0.5, 1 as layer_idx 0, 1, 2.
+  # Off by default (not part of Generate Examples); run: generate_datasets.py --models cvae10
+  cvae10:
+    enabled: false
+    type: "cvae"
+    name: "base"  # Weights saved as cvae_base_{dataset}.pt
+    n_components: 10   # latent size
+    d_model: 64        # token width (CNN 1@28 -> 32@14 -> 64@7 = 49 image tokens + 1 class token)
+    n_heads: 4
+    n_layers: 2        # transformer encoder layers
+    beta: 1.0          # KL weight
+    cls_weight: 100.0  # class NLL weight (the image NLL is summed over 784 pixels)
+    epochs: 20
+    batch_size: 256
+    lr: 0.001

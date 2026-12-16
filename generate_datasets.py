@@ -244,7 +244,8 @@ def run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size
         image_size: Image dimension (for CNN)
 
     Returns:
-        embeddings: (n_all, n_components) projected embeddings
+        (embeddings, extras): embeddings (n_all, n_components), for cvae (n_p_true, n_all, n_components);
+        extras is the cvae's per-point outputs dict (None for fcn/cnn)
     """
     # Create temp directory for intermediate files
     temp_dir = os.path.join(SCRIPT_DIR, 'temp')
@@ -319,12 +320,46 @@ def run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size
     if os.path.exists(output_path):
         os.remove(output_path)
 
-    return embeddings
+    return embeddings, output_data.get('extras')
 
 
 # =============================================================================
 # Main Generator
 # =============================================================================
+
+def build_cvae_nd_data(emb_all, extras, idx, n_total, y_sub, label_name, samples_file):
+    """One-head nd data for the cvae: every selected sample once per p_true condition.
+
+    Points are ordered condition-major (all samples at p_true[0], then p_true[1], ...), and the
+    condition index is the `layer_idx` label, so the Filter tab shows each condition and the
+    `link_layers` field draws how a sample moves as its label is trusted more. The stored field is
+    the zoom vector, as for fcn/cnn. Charges (first one drives the charge filter): z_std (latent
+    std, rms over dims), pix_std (mean per-pixel std), cls_std (predicted class score std), p_pred /
+    p_label (mean output probability of the predicted / true class).
+    """
+    n_p, n = len(extras['p_true']), len(idx)
+    points = np.concatenate([emb_all[k, :n_total][idx] for k in range(n_p)])
+    fields = np.concatenate([emb_all[k, n_total:][idx] - emb_all[k, :n_total][idx] for k in range(n_p)])
+    take = lambda key: np.concatenate([extras[key][k, :n_total][idx] for k in range(n_p)])
+    pred = take('pred').astype(int)
+    y_rep = np.tile(np.asarray(y_sub).astype(int), n_p)
+    labels = {
+        label_name: y_rep.tolist(),
+        'y_prediction': pred.tolist(),
+        'y_correct': (pred == y_rep).astype(int).tolist(),
+        'layer_idx': np.repeat(np.arange(n_p), n).tolist(),   # p_true condition, see extras['p_true']
+        'sample_idx': np.tile(np.arange(n), n_p).tolist(),    # row in samples.pkl
+    }
+    charges = {k: take(k) for k in ('z_std', 'pix_std', 'cls_std', 'p_pred', 'p_label')}
+    data = create_nd_data(points_hsc=[points], fields_hsc=[fields.astype(np.float64)],
+                          charges_hs=[charges], labels=labels, samples_file=samples_file)
+    data['p_true_per_layer'] = [float(p) for p in extras['p_true']]
+    for k, p in enumerate(extras['p_true']):
+        acc = np.mean(pred[k * n:(k + 1) * n] == y_rep[k * n:(k + 1) * n])
+        log(f"  p_true={p:.1f} (layer_idx {k}): accuracy {100 * acc:.1f}%, "
+            f"mean z_std {charges['z_std'][k * n:(k + 1) * n].mean():.3f}")
+    return data
+
 
 def get_dataset_name(dataset_name, model_name):
     """Generate dataset directory name: {dataset}z_{model}"""
@@ -581,32 +616,44 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
     elif model_type in ('fcn', 'cnn'):
         # Run PyTorch models via external script in the isolated envs/torch env
         models_dir = config.get('models_dir', 'models')
-        emb_all = run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size)
+        emb_all, _ = run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size)
+
+    elif model_type == 'cvae':
+        models_dir = config.get('models_dir', 'models')
+        emb_all, extras = run_torch_model(X, y, X_all, model_cfg, dataset_name, models_dir, image_size)
+        data = build_cvae_nd_data(emb_all, extras, idx, n_total, y_sub, label_name,
+                                  'samples.pkl' if config.get('save_samples', True) else None)
+        save_dataset_nd(ds_dir, data)
+        log(f"Saved nd.pkl: {ds_dir}")
+        log(f"  {data['n_samples']} points ({len(idx)} samples x {len(extras['p_true'])} p_true), "
+            f"{data['n_dims']} dims")
+        emb_all = None  # nd.pkl written; skip the single-embedding path below
 
     else:
         log(f"Unknown model type: {model_type}")
         return False
 
-    # Split embeddings and compute zoom vectors
-    emb_orig = emb_all[:n_total]
-    emb_zoom = emb_all[n_total:]
-    vectors = emb_zoom[idx] - emb_orig[idx]
+    if emb_all is not None:
+        # Split embeddings and compute zoom vectors
+        emb_orig = emb_all[:n_total]
+        emb_zoom = emb_all[n_total:]
+        vectors = emb_zoom[idx] - emb_orig[idx]
 
-    # Create and save MNDV data
-    # samples_file is 'samples.pkl' (in same directory) if save_samples enabled
-    samples_filename = 'samples.pkl' if config.get('save_samples', True) else None
+        # Create and save MNDV data
+        # samples_file is 'samples.pkl' (in same directory) if save_samples enabled
+        samples_filename = 'samples.pkl' if config.get('save_samples', True) else None
 
-    data = create_nd_data(
-        points_hsc=[emb_orig[idx]],
-        fields_hsc=[vectors.astype(np.float64)],
-        labels=labels,
-        samples_file=samples_filename
-    )
+        data = create_nd_data(
+            points_hsc=[emb_orig[idx]],
+            fields_hsc=[vectors.astype(np.float64)],
+            labels=labels,
+            samples_file=samples_filename
+        )
 
-    save_dataset_nd(ds_dir, data)
+        save_dataset_nd(ds_dir, data)
 
-    log(f"Saved nd.pkl: {ds_dir}")
-    log(f"  {data['n_samples']} samples, {data['n_dims']} dims")
+        log(f"Saved nd.pkl: {ds_dir}")
+        log(f"  {data['n_samples']} samples, {data['n_dims']} dims")
 
     # Generate frames if enabled
     if config.get('generate_frames', False):
@@ -770,7 +817,7 @@ def override_model_dims(models, n_dims):
                 cfg['hidden'] = list(cfg['hidden'][:-1]) + [n_dims]
             if cfg.get('type') == 'cnn':
                 cfg['channels'] = list(cfg.get('channels', [32, 64, 128, 10])[:-1]) + [n_dims]
-            if cfg.get('type') in ('fcn', 'cnn'):
+            if cfg.get('type') in ('fcn', 'cnn', 'cvae'):
                 cfg['name'] = f"{cfg.get('name', 'default')}{n_dims}"
             key = re.sub(r'\d+$', '', key) + str(n_dims)
         out[key] = cfg
@@ -785,6 +832,10 @@ def main():
                         help='Regenerate even if files exist')
     parser.add_argument('--log-dir', default='logs',
                         help='Directory for log files')
+    parser.add_argument('--models', default=None,
+                        help='Comma-separated model keys to run (e.g. cvae10), regardless of their '
+                             '"enabled" flag; default: all enabled models. Applied after --dims, so use '
+                             'the renamed key (--dims 6 --models cvae6)')
     parser.add_argument('--dims', type=int, default=None,
                         help='Override the embedding dimension of every model (n_components; FCN last hidden '
                              'layer / CNN last channel count). Dataset and weight names get the new number, '
@@ -1117,6 +1168,13 @@ def main():
         config = yaml.safe_load(f)
     if args.dims is not None:
         config['models'] = override_model_dims(config.get('models', {}), args.dims)
+    if args.models:
+        wanted = [m.strip() for m in args.models.split(',') if m.strip()]
+        missing = [m for m in wanted if m not in config.get('models', {})]
+        if missing:
+            log(f"ERROR: unknown model(s) {missing}; available: {list(config.get('models', {}))}")
+            return
+        config['models'] = {m: {**config['models'][m], 'enabled': True} for m in wanted}
 
     log("=" * 60)
     log("Unified Dataset Generator for MNDV")

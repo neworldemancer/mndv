@@ -112,7 +112,7 @@ level) keep working unchanged.
 
 - **`generate_datasets.py`** — runs in the project env (`uv run`, no PyTorch)
   - Handles PCA and UMAP projections directly
-  - For FCN/CNN: runs `uv run --project envs/torch python generate_datasets_torch.py in.pkl out.pkl`
+  - For FCN/CNN/CVAE: runs `uv run --project envs/torch python generate_datasets_torch.py in.pkl out.pkl`
 
 - **`generate_datasets_torch.py`** — runs in the isolated torch env `envs/torch/` (own `pyproject.toml`,
   `uv.lock`, Python 3.14, `.venv`); uv creates/syncs it on first use (~3 GB download)
@@ -120,6 +120,43 @@ level) keep working unchanged.
     macOS: PyPI build, uses MPS on Apple Silicon. Device: cuda → mps → cpu
   - Kept separate so torch's CUDA/OpenMP libraries never clash with Open3D/Qt in the main env
   - Accepts input pickle, outputs embeddings pickle
+
+## CVAE experiment (`cvae10`, off by default)
+
+A conditional VAE that sees an image **and** a label whose trustworthiness is given:
+
+- **Input:** image + class token `[one-hot label, p_true]`. A small CNN turns the image into 7×7 = 49 tokens;
+  a transformer encoder (2 layers of self-attention) mixes them with the class token, whose output gives the
+  latent mean μ and log-variance (latent size = `n_components`).
+- **Output (decoded from z):** the **clean** image with a **std per pixel** (Gaussian likelihood), and the
+  **correct** class with a **std per class score** (scores sampled in the loss, Kendall & Gal 2017).
+- **Training-time corruption** (fresh every batch): rotation ±12°, shift ±2 px, Gaussian noise, an erased
+  rectangle (half the images); `p_true` is 0 (25%), 1 (25%) or `~U(0,1)` (50%), and the label is replaced by a
+  uniformly random class with probability `1 − p_true`. So `p_true = 0` carries no label information and
+  `p_true = 1` is the true label.
+  Loss = image NLL + `cls_weight`·class NLL + `beta`·KL. The image NLL is summed over 784 pixels, so without
+  `cls_weight` (default 100) the class term is ~1000× smaller: the model then ignores the label and reaches only
+  ~92% on clean MNIST.
+- **Export:** each of the `n_samples` samples is embedded (μ) with its true label at `p_true = 0, 0.5, 1`,
+  giving 3 × `n_samples` points in **one head**:
+  - `layer_idx` 0 / 1 / 2 = `p_true` 0 / 0.5 / 1 (`nd.pkl['p_true_per_layer']`): filter conditions in the
+    Filter tab; the `link_layers` field shows how each sample moves as its label is trusted more;
+  - labels: the true class (`digit` / `class`), `y_prediction`, `y_correct` (with their one-vs-rest colour
+    modes), `sample_idx` (row in `samples.pkl`);
+  - charges: `z_std` (latent std, rms over dims; drives the charge filter), `pix_std` (mean per-pixel std),
+    `cls_std` (std of the predicted class's score), `p_pred` / `p_label` (mean output probability of the
+    predicted / true class: softmax averaged over 32 samples of the class scores);
+  - stored field: the zoom vector, as for FCN/CNN.
+
+```bash
+.venv/Scripts/python.exe generate_datasets.py --models cvae10            # -> datasets/mnistz_cvae10, fmnistz_cvae10
+.venv/Scripts/python.exe generate_datasets.py --dims 6 --models cvae6    # other latent size
+```
+First run (RTX 5090, 20 epochs, ~50 s training + ~1.5 min frames per dataset), accuracy at `p_true` 0 / 0.5 / 1:
+MNIST 95.4 / 96.3 / 98.5%, Fashion-MNIST 87.4 / 93.3 / 97.5%. On MNIST, `cls_std` is 2.2× higher on misclassified
+points and `pix_std` 1.1×; `z_std` barely varies (0.09 everywhere, not informative yet).
+
+`--models` runs only the listed model keys, whether enabled or not. Weights: `models/cvae_{name}_{dataset}.pt`.
 
 ## Skip Logic
 
@@ -144,6 +181,7 @@ datasets/{dataset}z_{model}/      # e.g., mnistz_pca10/
 models/
   fcn_{name}_{dataset}.pt         # e.g., fcn_base_mnist.pt
   cnn_{name}_{dataset}.pt
+  cvae_{name}_{dataset}.pt
 ```
 
 ## Example Datasets
