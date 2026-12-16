@@ -76,7 +76,7 @@ See `docs/data_format.md` for full format reference.
 
 | Version | Date | Highlights |
 |---------|------|------------|
-| v3.8.0 | unreleased | Native render heads on Windows too (Open3D 0.20) — WSL no longer needed |
+| v3.8.0 | Dec 2026 | Native render heads on Windows too (Open3D 0.20) — WSL no longer needed |
 | v3.7.16 | Dec 2026 | Internal: modular host/display/render packages, smoke + end-to-end tests |
 | v3.7.15 | Dec 2026 | One-script install per OS (uv), native render heads on macOS/Linux |
 | v3.7.14 | Jun 2026 | Stereo parallax, Generate Examples |

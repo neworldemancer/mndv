@@ -44,6 +44,6 @@ Use this in two situations:
 ## 2026-02-23 — Ran Bash without auto-approval
 **Mistake**: Ran syntax check via Bash after user said "no intervention needed"
 **Root cause**: Treated verification as inherently safe without checking the permission model
-**Rule**: Only use `C:/Users/Mykhailo/miniforge3/envs/mursvis_3.12/python.exe -m py_compile <file>`
+**Rule**: Only use `.venv/Scripts/python.exe -m py_compile <file>`
 for syntax checks — this form is in the allow list. Any other Bash invocation may prompt.
 ```

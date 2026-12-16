@@ -6,7 +6,7 @@ All notable changes to mNDV — Multi-space Native-Dimensional Visualizer are do
 
 | Version | Date       | Highlights |
 |---------|------------|------------|
-| v3.8.0  | 2026-12-10 | **Native everywhere** — Open3D 0.20, render heads as local processes on Windows/macOS/Linux; WSL removed; profiler |
+| v3.8.0  | 2026-12-16 | **Native everywhere** — Open3D 0.20, render heads as local processes on Windows/macOS/Linux; WSL removed; includes the v3.7.16 modular layout; Generate Examples dialog; CVAE experiment; profiler; named **mNDV — Multi-space Native-Dimensional Visualizer** |
 | v3.7.16 | 2026-12-09 | **Modular layout** — `mndv.py` / `display_client.py` / `mndv_cli.py` split into `mndv_host/`, `mndv_display/`, `mndv_render/` (pure move); pytest smoke suite + `tests/e2e_heads.py`; worktree workflow for isolated tasks |
 | v3.7.15 | 2026-12-09 | **One-script install per OS** — `install.bat` (Win host `.venv` + WSL `.venv-wsl`) / `install.sh` (macOS/Linux/WSL), uv-only (`pyproject.toml` + `uv.lock` with full deps), `mndv_check.py` self-check; render heads spawn natively on macOS/Linux |
 | v3.7.14 | 2026-06-12 | **Stereo parallax** — load a 1-head dataset as 2 viewports; depth-dependent horizontal shift `x' = x + eye·scale·(z−z0)` per eye, Display-tab `Parallax` slider (−0.1..+0.1). `DatasetDialog` stereo checkbox (1-head only); host display-vs-data head mapping; `SET_PARALLAX` / `SET_PARALLAX_EYE` |
@@ -29,7 +29,7 @@ All notable changes to mNDV — Multi-space Native-Dimensional Visualizer are do
 
 ---
 
-## [v3.8.0] - unreleased (in progress, Dec 2026)
+## [v3.8.0] - 2026-12-16
 
 **Native everywhere — WSL removed.** Open3D 0.20 renders offscreen natively on Windows, so render heads now run
 as local processes on every OS, from the one `.venv`.
