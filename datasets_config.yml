@@ -1,5 +1,5 @@
 # Unified Dataset Generator Configuration
-# Generates N-dimensional embeddings with zoom vectors for MNDV Display
+# Generates N-dimensional embeddings with zoom vectors for mNDV
 
 # Output directory for datasets (each dataset-model combo gets a subdirectory)
 # Structure: {output_dir}/{dataset}z_{model}/nd.pkl, samples.pkl, frames_*/

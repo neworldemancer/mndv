@@ -1,4 +1,4 @@
-# NDV Display (Native-Dimensional Visualizer)
+# mNDV — Multi-space Native-Dimensional Visualizer
 
 Point cloud visualizer for n-dimensional scatter plot / vector field data using PyQt6 GUI
 with Open3D rendering — without explicit dimensionality reduction. Data is observed in native

@@ -98,7 +98,7 @@ Applied to Nd data before datatour projection. Points get offset + scale; vector
 
 ## Dataset Directory Structure
 
-### Flat dataset (single MNDV dataset)
+### Flat dataset (single mNDV dataset)
 
 ```
 datasets/{dsname}/
@@ -114,11 +114,11 @@ datasets/{dsname}/
 ### Batch container (`generate_datasets.py --import-murs --batch-size N`)
 
 For large multi-batch sources (e.g. MuRS), a single source is sliced along its
-`B` (batch) dimension into independent MNDV sub-datasets:
+`B` (batch) dimension into independent mNDV sub-datasets:
 
 ```
 datasets/{dsname}/        # container — NO nd.pkl at this level
-  ├── b000/               # complete MNDV dataset for batch chunk 0
+  ├── b000/               # complete mNDV dataset for batch chunk 0
   │   ├── nd.pkl
   │   ├── frames_info.pkl
   │   └── frames_00001/...
@@ -136,7 +136,7 @@ opens a chooser for which `bNNN` to open. Display clients receive the **child**
 ## Samples NPZ Format (`samples.npz`, schema v1)
 
 Flat NPZ keyed with the `sample_display_` namespace. Schema authority:
-`external/sample_display.py` (read-only reference; MNDV does not import it).
+`external/sample_display.py` (read-only reference; mNDV does not import it).
 The unified `display_client.py` reads `sample_display_kind` to dispatch to the
 matching renderer registered in `mndv_constants.KIND_RENDERERS`.
 
@@ -206,4 +206,4 @@ data = create_nd_data([points], [fields], labels)
 save_nd_data('my_data.pkl', data)
 ```
 
-Then load via the "Load" button in NDV Display. Frames are generated on-demand and stored in `temp/`.
+Then load via the "Load" button in mNDV. Frames are generated on-demand and stored in `temp/`.

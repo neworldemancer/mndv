@@ -1,4 +1,4 @@
-"""Generate canonical example datasets (datatour shapes) for mNDV Display.
+"""Generate canonical example datasets (datatour shapes) for mNDV.
 
 Wraps the base shapes from ``datatour.dtutils.examples`` (never edits the
 installed package) and extends each into a full mNDV dataset carrying:

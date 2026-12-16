@@ -1,5 +1,5 @@
 """
-NDV Display - ZeroMQ Client Renderer for Open3D OffscreenRenderer.
+mNDV - ZeroMQ Client Renderer for Open3D OffscreenRenderer.
 
 Connects to Qt host on port 5555 and waits for rendering commands.
 Each instance has an ID used for routing.

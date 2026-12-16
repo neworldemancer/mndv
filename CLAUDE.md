@@ -1,4 +1,4 @@
-#  Multi-head Native-Dimensional Visualizer (mNDV) Display — AI Collaborator Guide
+#  mNDV — Multi-space Native-Dimensional Visualizer — AI Collaborator Guide
 
 ## Communication & Collaboration
 

@@ -1,5 +1,5 @@
 """
-NDV Display is built as a Qt ZMQ Host for Open3D based Render Clients.
+mNDV is built as a Qt ZMQ Host for Open3D based Render Clients.
 
 Acts as ZMQ ROUTER server on port 5555.
 Spawns Open3D render-head processes (local, all platforms) and manages the viewport grid.
@@ -22,7 +22,7 @@ from mndv_zmq import ZMQHostThread
 
 
 def load_config(config_path=None):
-    """Load MNDV configuration from YAML file.
+    """Load mNDV configuration from YAML file.
 
     Args:
         config_path: Path to config file. If None, looks for mndv_config.yml
@@ -125,7 +125,7 @@ class MainWindow(ClientsMixin, FiltersMixin, PanelMixin, ControlsMixin, DataMixi
 
     def __init__(self, port=DEFAULT_PORT, config=None):
         super().__init__()
-        self.setWindowTitle(f"NDV Display (v{APP_VERSION})")
+        self.setWindowTitle(f"mNDV (v{APP_VERSION})")
         self.setGeometry(50, 50, 1400, 900)
         self.setWindowIcon(QIcon(str(pl.Path(__file__).parent / "ico" / "MNDV.ico")))
 
@@ -252,12 +252,12 @@ def main():
     # Uncaught exceptions (incl. in Qt slots) go to host.log instead of only the terminal
     sys.excepthook = lambda *ei: log.critical("Uncaught exception", exc_info=ei)
 
-    parser = argparse.ArgumentParser(description='NDV Display Host')
+    parser = argparse.ArgumentParser(description='mNDV Host')
     parser.add_argument('--port', type=int, default=DEFAULT_PORT, help='ZMQ port')
     args = parser.parse_args()
 
     log.info("=" * 60)
-    log.info(f"NDV Display Host v{APP_VERSION}")
+    log.info(f"mNDV Host v{APP_VERSION}")
     log.info("=" * 60)
     log.info(f"Port: {args.port}")
 

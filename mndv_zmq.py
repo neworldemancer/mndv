@@ -1,4 +1,4 @@
-"""ZMQ host thread (ROUTER server) for MNDV Display."""
+"""ZMQ host thread (ROUTER server) for mNDV."""
 
 import json
 import logging

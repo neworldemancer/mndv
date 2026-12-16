@@ -1,4 +1,4 @@
-"""Unified Sample Display Client for MNDV.
+"""Unified Sample Display Client for mNDV.
 
 One process, kind-based dispatch. The host's `LOAD_SAMPLES` only points at
 the samples file (`samples.npz`); this client loads it, reads
@@ -332,7 +332,7 @@ class DisplayClient(QWidget):
 
 def main():
     global log
-    parser = argparse.ArgumentParser(description='Unified Sample Display Client for MNDV')
+    parser = argparse.ArgumentParser(description='Unified Sample Display Client for mNDV')
     parser.add_argument('--port', type=int, default=5555,
                         help='ZMQ port to connect to (default: 5555)')
     parser.add_argument('--name', type=str, default='display',

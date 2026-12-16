@@ -1,5 +1,5 @@
 """
-NDV Display Widgets - Reusable UI components and builders.
+mNDV Widgets - Reusable UI components and builders.
 
 This module provides:
 - SliderWidget: Factory-created slider with label and value display

@@ -1,4 +1,4 @@
-# MNDV Display Configuration
+# mNDV Configuration
 
 # Display clients - external processes that receive point info via ZMQ
 # Resolution per entry: try `{name}_display_client.py` first, then `{name}.py`.

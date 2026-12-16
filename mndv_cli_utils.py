@@ -1,5 +1,5 @@
 """
-NDV Display Client Utilities - Support classes for render client.
+mNDV Client Utilities - Support classes for render client.
 
 This module provides:
 - CommandDispatcher: Dispatch pattern for handling ZMQ commands

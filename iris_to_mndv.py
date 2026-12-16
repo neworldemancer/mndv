@@ -1,4 +1,4 @@
-"""Convert Iris dataset to MNDV v3.7 format."""
+"""Convert Iris dataset to mNDV v3.7 format."""
 
 import numpy as np
 from sklearn.datasets import load_iris

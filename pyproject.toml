@@ -1,7 +1,7 @@
 [project]
 name = "mndv"
 version = "3.8.0"
-description = "Multi-head Native-Dimensional Visualizer: n-D point clouds seen through animated (2+rest)-D projections"
+description = "Multi-space Native-Dimensional Visualizer: n-D point clouds seen through animated (2+rest)-D projections"
 readme = "readme.md"
 requires-python = ">=3.10,<3.13"  # Open3D 0.20 Linux/Windows wheels stop at 3.12
 dependencies = [

@@ -1,5 +1,5 @@
 """
-NDV Display Utilities - Reusable components for the Qt host.
+mNDV Utilities - Reusable components for the Qt host.
 
 This module provides:
 - ThrottledSender: Rate-limited command sending with coalescing

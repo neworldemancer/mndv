@@ -1,4 +1,4 @@
-Help the user launch NDV Display.
+Help the user launch mNDV.
 
 ## Check environment first
 

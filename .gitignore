@@ -25,3 +25,6 @@ user_conda_path.sh
 
 # tests/e2e_heads.py scratch datasets (removed after the run)
 scratch_e2e/
+
+# Local Claude Code settings (machine-specific paths)
+.claude/settings.local.json

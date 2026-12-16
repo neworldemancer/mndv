@@ -1,7 +1,7 @@
-"""Image Display Client for MNDV.
+"""Image Display Client for mNDV.
 
 Standalone process that displays original sample images when points are queried.
-Connects to MNDV ZMQ ROUTER server as a DEALER client.
+Connects to mNDV ZMQ ROUTER server as a DEALER client.
 
 Usage:
     python image_display_client.py --port 5555 --name image
@@ -81,7 +81,7 @@ class SamplesLoadWorker(QThread):
 
 
 class ZMQDisplayClient(QThread):
-    """Thread to communicate with MNDV via ZMQ DEALER socket."""
+    """Thread to communicate with mNDV via ZMQ DEALER socket."""
 
     message_received = pyqtSignal(dict)
     connected = pyqtSignal(str)
@@ -484,7 +484,7 @@ class ImageDisplayClient(QWidget):
 def main():
     global log
     
-    parser = argparse.ArgumentParser(description='Image Display Client for MNDV')
+    parser = argparse.ArgumentParser(description='Image Display Client for mNDV')
     parser.add_argument('--port', type=int, default=5555,
                         help='ZMQ port to connect to (default: 5555)')
     parser.add_argument('--name', type=str, default='image',

@@ -1,12 +1,12 @@
 # Display Types — Role & Load Contract
 
 **Status**: Routing v2 (kind-based) implemented in v3.7.9 (2026-04-27); all kinds have concrete renderers (`sequence_prediction` reuses the time-series panel)
-**Priority**: High — clarifies how each renderer consumes a (per-batch) MNDV dataset
+**Priority**: High — clarifies how each renderer consumes a (per-batch) mNDV dataset
 **Touches**: `mndv_display/*` (one renderer per kind), `display_client.py` (dispatch), `mndv_constants.KIND_RENDERERS`, `mndv_host/clients.py` (spawn), `docs/data_format.md`
 
 ## Purpose
 
-MNDV spawns **two kinds of children** from the host (`mndv.py`):
+mNDV spawns **two kinds of children** from the host (`mndv.py`):
 
 1. **Render clients** — one per "head" (`head_renderer-NNNN`), defined in
    `mndv_cli.py`. Off-screen Open3D 3D viewport. Must run on a system with
@@ -271,7 +271,7 @@ Adding a kind costs nothing on the host side — only an entry in
    `mndv_config.yml` if you need to inspect a legacy dataset.
 
 Forward-compatible: a new sample type only requires (a) MuRS writes
-`sample_display_kind = '<new>'` per the schema and (b) MNDV adds a
+`sample_display_kind = '<new>'` per the schema and (b) mNDV adds a
 `KIND_RENDERERS` entry plus a `BaseRenderer` subclass.
 
 ---

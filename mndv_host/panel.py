@@ -48,7 +48,7 @@ class PanelMixin:
         layout = QVBoxLayout()
         panel.setLayout(layout)
 
-        title = QLabel(f"NDV Display (v{APP_VERSION})")
+        title = QLabel(f"mNDV (v{APP_VERSION})")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-weight: bold; font-size: 16px; padding: 10px;")
         layout.addWidget(title)

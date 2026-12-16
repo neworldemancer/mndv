@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to NDV Display (Native-Dimensional Visualizer) are documented in this file.
+All notable changes to mNDV — Multi-space Native-Dimensional Visualizer are documented in this file.
 
 ## Releases
 
@@ -119,6 +119,11 @@ point query, and builds its n-head dataset directly (Generate Examples is 1-head
 | 0.19, WSL, OpenGL via Mesa d3d12 (v3.7.15) | 21 / 22 / 22 ms | 158 ms |
 | 0.20, WSL, Vulkan → llvmpipe (software) | 19 / 31 / 161 ms | 266 ms |
 | **0.20, native Windows** | **11 / 11 / 12 ms** | **115 ms** |
+
+### Changed (naming)
+- The project is **mNDV — Multi-space Native-Dimensional Visualizer** (was "NDV Display" / "Multi-head …"):
+  README, window title, logs, docs and docstrings. "Head" stays the term for one representation space /
+  viewport in the code, UI and docs; module and file names are unchanged.
 
 ### Added
 - **CVAE experiment** (`cvae10` in `datasets_config.yml`, off by default; `generate_datasets.py --models cvae10`):

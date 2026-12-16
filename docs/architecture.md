@@ -1,4 +1,4 @@
-# MNDV Architecture
+# mNDV Architecture
 
 ## System Diagram
 

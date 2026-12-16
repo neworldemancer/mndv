@@ -1,8 +1,8 @@
 """
-NDV Display Constants - Centralized configuration values.
+mNDV Constants - Centralized configuration values.
 
 This module contains all magic numbers, slider configurations, and default values
-used across the NDV Display application.
+used across the mNDV application.
 """
 
 from dataclasses import dataclass

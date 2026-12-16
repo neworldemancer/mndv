@@ -1,5 +1,5 @@
 """
-Data generation and I/O utilities for MNDV Display.
+Data generation and I/O utilities for mNDV.
 
 This module handles:
 - Nd point cloud generation
@@ -349,7 +349,7 @@ def create_nd_data(points_hsc: np.ndarray | list[np.ndarray],
     Create Nd data dict from given points, normals and labels.
 
     Given the dataset in the form of points and normals,
-    create the Nd data dict for storage and visualization with MNDV Display.
+    create the Nd data dict for storage and visualization with mNDV.
 
     Args:
         points_hsc: (n_heads, n_samples, n_dims) array of Nd points

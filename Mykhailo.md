@@ -37,7 +37,7 @@ In a nutshell, NDV allows to see N-dimensional point clouds through animated (2+
 
 ## Current Intent (v3.7 conclusion — Apr 2026)
 
-**Wrapping up the project.** NDV Display is functionally complete; remaining work is
+**Wrapping up the project.** mNDV is functionally complete; remaining work is
 finishing the visualization (inter-layer field modifier), running dataset generation
 for all trained models, and tidying the release.
 

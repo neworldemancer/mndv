@@ -1,4 +1,4 @@
-"""Unified Dataset Generator for MNDV Display.
+"""Unified Dataset Generator for mNDV.
 
 Generates N-dimensional embeddings with zoom vectors from image datasets
 using various projection methods (PCA, UMAP, FCN, CNN).
@@ -639,7 +639,7 @@ def process_dataset_model(dataset_name, dataset_cfg, model_name, model_cfg,
         emb_zoom = emb_all[n_total:]
         vectors = emb_zoom[idx] - emb_orig[idx]
 
-        # Create and save MNDV data
+        # Create and save mNDV data
         # samples_file is 'samples.pkl' (in same directory) if save_samples enabled
         samples_filename = 'samples.pkl' if config.get('save_samples', True) else None
 
@@ -675,7 +675,7 @@ def convert_murs_to_mndv(interm_state_fn: str | Path,
                          selected_indices: np.ndarray | None = None,
 ):
     """
-    Convert MuRS representation_proj to MNDV v3.7 dict.
+    Convert MuRS representation_proj to mNDV v3.7 dict.
 
     representation_proj : np.ndarray
         Shape (L, B, T, H, D), e.g. (4, 512, 77, 16, 8)
@@ -699,7 +699,7 @@ def convert_murs_to_mndv(interm_state_fn: str | Path,
     Returns
     -------
     dict
-        MNDV data dict from create_nd_data().
+        mNDV data dict from create_nd_data().
     """
 
     interm_state_fn = Path(interm_state_fn)
@@ -825,7 +825,7 @@ def override_model_dims(models, n_dims):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Generate MNDV datasets')
+    parser = argparse.ArgumentParser(description='Generate mNDV datasets')
     parser.add_argument('--config', default='datasets_config.yml',
                         help='Path to config file')
     parser.add_argument('--force', action='store_true',
@@ -928,7 +928,7 @@ def main():
             selected_indices = parse_index_file(idx_path)
 
         log("=" * 60)
-        log("MuRS -> MNDV Import")
+        log("MuRS -> mNDV Import")
         log("=" * 60)
         log(f"  Source : {npz_path}")
         if selected_indices is not None:
@@ -989,7 +989,7 @@ def main():
                 log("")
                 generate_dataset_frames(tgt_dir, args.n_rot, args.n_steps, force=args.force)
         else:
-            # Batch-split mode: <container>/b000/, b001/, ... each a full MNDV dataset
+            # Batch-split mode: <container>/b000/, b001/, ... each a full mNDV dataset
             # Peek B dimension to compute chunk count.
             Z = np.load(str(npz_path), allow_pickle=True)
             B = int(np.asarray(Z['representation_proj']).shape[1])
@@ -1052,7 +1052,7 @@ def main():
                 return
 
         log("=" * 60)
-        log("MuRS -> MNDV Bulk Condition/Target Import")
+        log("MuRS -> mNDV Bulk Condition/Target Import")
         log("=" * 60)
         log(f"  Root: {root_results}")
 
@@ -1177,7 +1177,7 @@ def main():
         config['models'] = {m: {**config['models'][m], 'enabled': True} for m in wanted}
 
     log("=" * 60)
-    log("Unified Dataset Generator for MNDV")
+    log("Unified Dataset Generator for mNDV")
     log("=" * 60)
 
     total_t0 = time.time()

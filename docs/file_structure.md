@@ -15,7 +15,7 @@ mndv_check.py               # Installation self-check (imports, Open3D offscreen
 display_client.py           # Unified sample display client (PyQt6): window, ZMQ thread, kind -> renderer dispatch
 image_display_client.py     # Deprecated single-purpose display (kept as legacy template)
 mndv_config.yml             # Host configuration (timing, defaults)
-external/sample_display.py  # MuRS-side sample_display schema (read-only reference; MNDV does not import)
+external/sample_display.py  # MuRS-side sample_display schema (read-only reference; mNDV does not import)
 ```
 
 ## Packages (v3.7.16 split — one concern per module; see CLAUDE.md "Code Map")

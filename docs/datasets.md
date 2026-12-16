@@ -81,18 +81,18 @@ the same rotation matrices for every head.
 
 #### Per-batch sub-datasets (`--batch-size`)
 
-Slice the source NPZ along its `B` dimension into independent MNDV
+Slice the source NPZ along its `B` dimension into independent mNDV
 sub-datasets — one per chunk — written into a **batch container**:
 
 ```bash
   python generate_datasets.py --import-murs path/to/state.npz --batch-size 8 [--generate-frames] [--force]
 ```
 
-Output layout (one MNDV dataset per `bNNN/`):
+Output layout (one mNDV dataset per `bNNN/`):
 
 ```
 datasets/<source_name>/        # batch container — NO nd.pkl at this level
-  b000/                        # complete MNDV dataset (samples 0..7)
+  b000/                        # complete mNDV dataset (samples 0..7)
     nd.pkl
     frames_info.pkl
     frames_00001/...
